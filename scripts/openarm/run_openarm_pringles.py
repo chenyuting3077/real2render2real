@@ -42,6 +42,8 @@ def _run_simulation():
     parser.add_argument("--no-save", action="store_true", help="run without saving data")
     parser.add_argument("--max-episodes", type=int, default=0, help="stop after N attempted episodes; 0 runs until cancelled")
     parser.add_argument("--bimanual-data", default=None, help="prepared video-derived hand/grasp assignments JSON")
+    parser.add_argument("--can-xy", type=float, nargs=2, metavar=("X", "Y"),
+                        help="bimanual can placement on the pad, in metres (X forward, Y left)")
     parser.add_argument("--placement-attempts", type=int, default=8,
                         help="maximum bimanual placement samples when --augment-placement is enabled")
     parser.add_argument("--seed", type=int, default=None, help="optional seed for reproducible placement/render augmentation")
@@ -61,6 +63,8 @@ def _run_simulation():
         parser.error("--task bimanual-track requires --bimanual-data from the video preparation step")
     if args_cli.vertical_only and args_cli.task != "bimanual-track":
         parser.error("--vertical-only requires --task bimanual-track")
+    if args_cli.can_xy is not None and args_cli.task != "bimanual-track":
+        parser.error("--can-xy requires --task bimanual-track")
     if args_cli.gui and args_cli.headless:
         parser.error("--gui and --headless cannot be used together")
     # AppLauncher also consults HEADLESS; make the selected CLI mode decisive.
@@ -100,6 +104,9 @@ def _run_simulation():
 
             output_dir = args_cli.output_dir or os.path.join(repo, "output_data/openarm_pringles_bimanual_track")
             scene_config = OpenArmPringlesPickCfg(num_envs=args_cli.num_envs, env_spacing=1.5)
+            if args_cli.can_xy is not None:
+                spawn = scene_config.pringles.init_state
+                spawn.pos = (*args_cli.can_xy, spawn.pos[2])
             OpenArmPringlesBimanual(simulation_app, scene_config, output_dir=output_dir,
                                    bimanual_data=args_cli.bimanual_data,
                                    placement_attempts=args_cli.placement_attempts,

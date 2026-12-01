@@ -89,8 +89,8 @@ def hand_observations(track, mesh_vertices, scale, object_index=0):
 def grasp_candidates(mesh, points, contact, *, max_width=0.088, candidates=12, samples=1000):
     """Use the official antipodal sampler, ranked by observed thumb/index proximity.
 
-    Human wrist direction supplies the preferred approach, and the parallel
-    gripper's 180-degree roll symmetry is retained as an alternative candidate.
+    Store the sampler TCP frame for each signed closing axis. Record the
+    wrist-derived frame alongside it for controlled replay comparisons.
     These are estimates: robot reachability/collision checks are still required.
     """
     from jaxmp.extras.grasp_antipodal import AntipodalGrasps
@@ -104,6 +104,8 @@ def grasp_candidates(mesh, points, contact, *, max_width=0.088, candidates=12, s
     centers, axes = np.asarray(grasps.centers), np.asarray(grasps.axes)
     if len(centers) == 0:
         raise ValueError("No antipodal grasps within the robot gripper's width")
+    sampler_frames = [np.asarray(grasps.to_se3(along_axis="y", flip_axis=flip).rotation().wxyz)
+                      for flip in (False, True)]
     scores = np.median(np.linalg.norm(centers[:, None] - fingers[None], axis=-1), axis=1)
     result = []
     for index in np.argsort(scores):
@@ -113,11 +115,10 @@ def grasp_candidates(mesh, points, contact, *, max_width=0.088, candidates=12, s
         y /= np.linalg.norm(y)
         z = center - wrist
         z -= np.dot(z, y) * y
-        if np.linalg.norm(z) < 1e-6:
-            continue
-        z /= np.linalg.norm(z)
-        x = np.cross(y, z)
-        rotation = np.stack([x, y, z], axis=1)
+        wrist_rotation = None
+        if np.linalg.norm(z) >= 1e-6:
+            z /= np.linalg.norm(z)
+            wrist_rotation = np.stack([np.cross(y, z), y, z], axis=1)
         positive = mesh.ray.intersects_location(center[None], y[None], multiple_hits=False)[0]
         negative = mesh.ray.intersects_location(center[None], -y[None], multiple_hits=False)[0]
         if not len(positive) or not len(negative):
@@ -125,10 +126,13 @@ def grasp_candidates(mesh, points, contact, *, max_width=0.088, candidates=12, s
         span = float(np.linalg.norm(positive[0] - negative[0]))
         if not 1e-5 < span <= max_width:
             continue
-        for symmetry in (np.eye(3), np.diag([-1., -1., 1.])):
-            quat = Rotation.from_matrix(rotation @ symmetry).as_quat()[[3, 0, 1, 2]]
-            result.append(dict(position=center.tolist(), orientation=quat.tolist(), width=span/2,
-                               video_distance_score_m=float(scores[index])))
+        for frames, symmetry in zip(sampler_frames, (np.eye(3), np.diag([-1., -1., 1.]))):
+            proposal = dict(position=center.tolist(), orientation=frames[index].tolist(), width=span/2,
+                            grasp_frame="sampler", sampler_index=int(index), video_distance_score_m=float(scores[index]))
+            if wrist_rotation is not None:
+                quat = Rotation.from_matrix(wrist_rotation @ symmetry).as_quat()[[3, 0, 1, 2]]
+                proposal["wrist_orientation"] = quat.tolist()
+            result.append(proposal)
         if len(result) >= candidates:
             break
     if not result:
@@ -161,6 +165,46 @@ def prepare_bimanual_data(track_path, scale, mesh_path, *, object_index=0,
                 object_index=object_index, hand_frame="registered_first_object", units="metres", fps=source_fps),
                 estimation=dict(enter_distance_m=enter, leave_distance_m=leave, seed=seed,
                                 robot_feasibility="not-yet-validated"), hands=hands)
+
+
+def replay_grasps(candidates, source, saved=None):
+    """Return object-local TCP frames; legacy video metadata stores wrist frames."""
+    if source == "saved":
+        if saved is None:
+            raise ValueError("A saved grasp requires a file and index for each hand")
+        path, index = saved
+        index = int(index)
+        poses = json.loads(Path(path).read_text())
+        if not isinstance(poses, list) or not 0 <= index < len(poses):
+            raise ValueError(f"Invalid grasp index {index} in {path}")
+        candidates = [poses[index]]
+    result = []
+    for i, candidate in enumerate(candidates):
+        q = np.asarray(candidate["orientation"], dtype=float)
+        xyz = np.asarray(candidate["position"], dtype=float)
+        if (q.shape != (4,) or not np.isclose(np.linalg.norm(q), 1, atol=1e-4)
+                or xyz.shape != (3,) or not np.isfinite(xyz).all()
+                or not 0 <= candidate["width"] <= 0.044):
+            raise ValueError(f"Invalid OpenArm grasp pose or width at candidate {i}")
+        grasp = dict(candidate, source_candidate=index if source == "saved" else i)
+        if source == "sampler" and candidate.get("grasp_frame") != "sampler":
+            # Historical files retain the signed closing axis in column Y.
+            import jax.numpy as jnp
+            from jaxmp.extras.grasp_antipodal import AntipodalGrasps
+
+            axis = Rotation.from_quat(q[[1, 2, 3, 0]]).as_matrix()[:, 1]
+            pair = AntipodalGrasps(centers=jnp.asarray(xyz[None]), axes=jnp.asarray(axis[None]))
+            grasp["orientation"] = np.asarray(pair.to_se3(along_axis="y").rotation().wxyz[0]).tolist()
+        elif source == "wrist":
+            if candidate.get("grasp_frame") == "sampler" and "wrist_orientation" not in candidate:
+                continue
+            grasp["orientation"] = candidate.get("wrist_orientation", candidate["orientation"])
+        elif source == "saved":
+            grasp["source_file"] = str(Path(path).resolve())
+        result.append(grasp)
+    if not result:
+        raise ValueError(f"No valid {source} grasp frames for this hand")
+    return result
 
 
 def load_bimanual_data(path, track_path, scale, max_finger=0.044):

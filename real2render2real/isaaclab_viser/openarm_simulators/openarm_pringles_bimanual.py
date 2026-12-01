@@ -23,12 +23,15 @@ from real2render2real.isaaclab_viser.openarm_simulators.cardboard_handoff import
     CardboardHandoffConfig, cardboard_target, compatible_grasp_indices, hand_approach_offset, reference_grasp_frames,
 )
 from real2render2real.isaaclab_viser.openarm_simulators.video_bimanual import (
-    SIDES, ObservedApproach, VideoContactTimeline, load_bimanual_data, pose_matrix,
+    SIDES, ObservedApproach, VideoContactTimeline, load_bimanual_data, pose_matrix, replay_grasps,
 )
 
 
 class OpenArmPringlesBimanual(OpenArmPringlesPick):
-    def __init__(self, *args, bimanual_data, placement_attempts=8, augment_placement=False, vertical_only=False, **kwargs):
+    def __init__(self, *args, bimanual_data, placement_attempts=8, augment_placement=False, vertical_only=False,
+                 grasp_source="preserved", saved_grasps=None, **kwargs):
+        self.grasp_source = grasp_source
+        self.saved_grasps = saved_grasps or {}
         self.vertical_only = vertical_only
         self.bimanual_data_path = Path(bimanual_data)
         self.home_ee_poses = None
@@ -70,8 +73,10 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
         collision_source = trimesh.load(PRINGLES_MESH, force="mesh")
         self.observed_approach = ObservedApproach(json.loads(track_path.read_text()), self.video_data,
                                                   collision_source.vertices, self.track_start_frame, self._scale)
+        self.runtime_grasps = {side: replay_grasps(self.video_data["hands"][side]["grasp_candidates"],
+                                                  self.grasp_source, self.saved_grasps.get(side)) for side in SIDES}
         self.valid_grasp_indices = {
-            side: compatible_grasp_indices(collision_source.vertices, self.video_data["hands"][side]["grasp_candidates"])
+            side: compatible_grasp_indices(collision_source.vertices, self.runtime_grasps[side])
             for side in SIDES
         }
         for side in SIDES:
@@ -79,7 +84,6 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
                 raise ValueError(f"No {side}-hand grasp is compatible with the collision source; regenerate video metadata")
             print(f"[INFO]: Video grasp geometry: {side} valid source indices "
                   f"{self.valid_grasp_indices[side]}", flush=True)
-        self.runtime_grasps = {side: self.video_data["hands"][side]["grasp_candidates"] for side in SIDES}
         self.video_grasps = {
             side: self.runtime_grasps[side][self.valid_grasp_indices[side][0]]
             for side in SIDES
@@ -147,9 +151,14 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
         initial = self.parts_init_state["pringles"].cpu().numpy().copy()
         initial[:, :3] -= self.scene.env_origins.cpu().numpy()
         initial_tf = [pose_matrix(np.r_[p[3:], p[:3]]) for p in initial]
-        placed = [{side: reference_grasp_frames(self.runtime_grasps[side], self.valid_grasp_indices[side],
-                                                initial_tf[env][:3, :3], pose_matrix(home_fk[i])[:3, :3])
-                   for i, side in enumerate(SIDES)} for env in range(self.scene.num_envs)]
+        if self.grasp_source == "home_reference":
+            placed = [{side: reference_grasp_frames(self.runtime_grasps[side], self.valid_grasp_indices[side],
+                                                    initial_tf[env][:3, :3], pose_matrix(home_fk[i])[:3, :3])
+                       for i, side in enumerate(SIDES)} for env in range(self.scene.num_envs)]
+        else:
+            candidates = {side: [self.runtime_grasps[side][i] for i in self.valid_grasp_indices[side]]
+                          for side in SIDES}
+            placed = [candidates for _ in initial_tf]
         pool = [placed[0][side] for side in SIDES]
         pair_count = max(map(len, pool))
         scores = np.full((self.scene.num_envs, 2, pair_count), np.inf)
@@ -198,6 +207,8 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
         best = np.where(feasible.any(axis=-1), feasible.argmax(axis=-1), scores.argmin(axis=-1))
         selected = [{side: placed[env][side][best[env, i]] for i, side in enumerate(SIDES)}
                     for env in range(self.scene.num_envs)]
+        print(f"[INFO]: Screened {self.grasp_source} grasp IDs: "
+              f"{[[pair[s]['source_candidate'] for s in SIDES] for pair in selected]}", flush=True)
         return best, evaluate(best).max(axis=-1), selected
 
     def _handle_reset(self):
@@ -225,6 +236,7 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
             if np.all(best_quality <= 1):
                 break
         self.replay_feasible = best_quality <= 1
+        self.screening_errors = best_quality
         if not np.any(self.replay_feasible):
             raise RuntimeError("No acceptable pair of video-ranked grasps was found in this batch. "
                                "Recorded object motion is retained; grasp/placement feasibility requires further work.")
@@ -272,11 +284,13 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
                         source_fps=self.video_data["source"]["fps"],
                         contact_intervals={s: self.video_data["hands"][s]["intervals"] for s in SIDES},
                         selected_grasp_indices=self.selected_grasp_indices[env].tolist(),
-                        grasp_index_space="runtime_home_reference_frames",
+                        grasp_index_space="runtime_candidate_pool", grasp_source=self.grasp_source,
                         selected_grasps={side: self._grasp_for(side, env) for side in SIDES},
                         max_contact_errors={s: dict(position_m=float(self.max_contact_errors[env, i, 0]),
                                                     rotation_rad=float(self.max_contact_errors[env, i, 1]))
                                             for i, s in enumerate(SIDES)},
+                        screening_error=float(self.screening_errors[env]),
+                        passes_screening=bool(self.replay_feasible[env]),
                         passes_replay_checks=bool(self.success_envs[env].item()),
                         task_success=None, requires_trajectory_review=True,
                     )

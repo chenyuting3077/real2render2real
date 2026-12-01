@@ -13,7 +13,7 @@ import torch
 
 from real2render2real.isaaclab_viser.openarm_simulators.video_bimanual import (
     SIDES, ObservedApproach, VideoContactTimeline, contact_intervals, hand_observations, infer_contact,
-    load_bimanual_data, pose_matrix, source_digest,
+    load_bimanual_data, pose_matrix, replay_grasps, source_digest,
 )
 from real2render2real.isaaclab_viser.openarm_simulators.cardboard_handoff import (
     cardboard_target, hand_approach_offset,
@@ -25,6 +25,21 @@ def metadata(left, right):
 
 
 class VideoBimanualTests(unittest.TestCase):
+    def test_orientation_sources_preserve_object_local_pose(self):
+        pose = dict(position=[.01, -.02, .03], orientation=[0, 0, 1, 0], width=.02)
+        native = dict(pose, grasp_frame="sampler", wrist_orientation=[1, 0, 0, 0])
+        for source in ("sampler", "preserved"):
+            self.assertEqual(replay_grasps([native], source)[0], dict(native, source_candidate=0))
+        self.assertEqual(replay_grasps([native], "wrist")[0]["orientation"], native["wrist_orientation"])
+        self.assertEqual(replay_grasps([pose], "preserved")[0], dict(pose, source_candidate=0))
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "grasps.txt"
+            p.write_text(json.dumps([native, pose]))
+            hand = replay_grasps([], "saved", (p, 1))[0]
+            self.assertEqual(hand, dict(pose, source_candidate=1, source_file=str(p.resolve())))
+            with self.assertRaises(ValueError):
+                replay_grasps([], "saved", (p, -1))
+
     def test_visible_distant_hand_is_not_grasp_contact(self):
         distances = [np.inf, .1, .02, .03, .04, .05, .08, .1]
         np.testing.assert_array_equal(infer_contact(distances), [False, False, True, True, True, True, False, False])

@@ -42,6 +42,11 @@ def _run_simulation():
     parser.add_argument("--no-save", action="store_true", help="run without saving data")
     parser.add_argument("--max-episodes", type=int, default=0, help="stop after N attempted episodes; 0 runs until cancelled")
     parser.add_argument("--bimanual-data", default=None, help="prepared video-derived hand/grasp assignments JSON")
+    parser.add_argument("--grasp-source", choices=("preserved", "sampler", "wrist", "home_reference", "saved"),
+                        default="preserved", help="bimanual object-local TCP frame source")
+    for side in ("left", "right"):
+        parser.add_argument(f"--{side}-grasp", nargs=2, metavar=("FILE", "INDEX"),
+                            help="dev_grasp OpenArm JSON list and zero-based index for this hand")
     parser.add_argument("--can-xy", type=float, nargs=2, metavar=("X", "Y"),
                         help="bimanual can placement on the pad, in metres (X forward, Y left)")
     parser.add_argument("--placement-attempts", type=int, default=8,
@@ -63,6 +68,12 @@ def _run_simulation():
         parser.error("--task bimanual-track requires --bimanual-data from the video preparation step")
     if args_cli.vertical_only and args_cli.task != "bimanual-track":
         parser.error("--vertical-only requires --task bimanual-track")
+    saved_grasps = {"left": args_cli.left_grasp, "right": args_cli.right_grasp}
+    if args_cli.grasp_source == "saved":
+        if args_cli.task != "bimanual-track" or not all(saved_grasps.values()):
+            parser.error("saved grasps require bimanual-track and both --left-grasp and --right-grasp")
+    elif any(saved_grasps.values()):
+        parser.error("saved grasp files require --grasp-source saved")
     if args_cli.can_xy is not None and args_cli.task != "bimanual-track":
         parser.error("--can-xy requires --task bimanual-track")
     if args_cli.gui and args_cli.headless:
@@ -108,7 +119,8 @@ def _run_simulation():
                 spawn = scene_config.pringles.init_state
                 spawn.pos = (*args_cli.can_xy, spawn.pos[2])
             OpenArmPringlesBimanual(simulation_app, scene_config, output_dir=output_dir,
-                                   bimanual_data=args_cli.bimanual_data,
+                                   bimanual_data=args_cli.bimanual_data, grasp_source=args_cli.grasp_source,
+                                   saved_grasps=saved_grasps,
                                    placement_attempts=args_cli.placement_attempts,
                                    augment_placement=args_cli.augment_placement, vertical_only=args_cli.vertical_only,
                                    max_successful_envs=args_cli.max_successes, **common)

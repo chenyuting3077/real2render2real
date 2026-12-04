@@ -1,0 +1,6 @@
+id,pair,start,end,steps
+0,openarm_body_link0/openarm_left_link5,525,699,175
+0,openarm_body_link0/openarm_left_link6,528,699,172
+0,openarm_body_link0/openarm_left_link7,537,699,163
+0,openarm_left_hand/can,395,398,4
+0,openarm_left_right_finger/openarm_right_right_finger,443,463,21

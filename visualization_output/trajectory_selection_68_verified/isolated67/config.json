@@ -1,0 +1,12 @@
+{
+  "dig_config": "/home/csl/real2render2real/outputs/pringles/track_handover_10fps/replay_comparison/no_twist/dig/2026-10-30_181519/config.yml",
+  "seed": 0,
+  "can_xy": [
+    0.31,
+    0.01
+  ],
+  "pool": "/home/csl/real2render2real/visualization_output/retargeting_audit_20261203/search/input.json",
+  "fixtures": "/home/csl/real2render2real/visualization_output/retargeting_audit_20261203",
+  "python": "/home/csl/miniforge3/envs/r2r2r/bin/python",
+  "coal_python": "/home/csl/Stanley_ws/lerobot_openarm/.venv/bin/python"
+}

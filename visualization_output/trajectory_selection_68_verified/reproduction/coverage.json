@@ -1,0 +1,79 @@
+{
+  "mesh_links": [
+    "openarm_body_link0",
+    "openarm_left_hand",
+    "openarm_left_left_finger",
+    "openarm_left_link0",
+    "openarm_left_link1",
+    "openarm_left_link2",
+    "openarm_left_link3",
+    "openarm_left_link4",
+    "openarm_left_link5",
+    "openarm_left_link6",
+    "openarm_left_link7",
+    "openarm_left_right_finger",
+    "openarm_right_hand",
+    "openarm_right_left_finger",
+    "openarm_right_link0",
+    "openarm_right_link1",
+    "openarm_right_link2",
+    "openarm_right_link3",
+    "openarm_right_link4",
+    "openarm_right_link5",
+    "openarm_right_link6",
+    "openarm_right_link7",
+    "openarm_right_right_finger"
+  ],
+  "no_mesh": [
+    "openarm_left_hand_tcp",
+    "openarm_right_hand_tcp",
+    "world"
+  ],
+  "counts": {
+    "skip_no_collision_mesh": 81,
+    "skip_adjacent": 22,
+    "tested_robot_torso": 20,
+    "skip_base_environment": 9,
+    "tested_same_arm": 90,
+    "tested_inter_arm": 121,
+    "tested_robot_can": 16,
+    "tested_robot_pad": 20,
+    "tested_robot_ground": 20,
+    "tested_finger_can_separate": 4,
+    "skip_environment_pair": 3
+  },
+  "cases": {
+    "baseline": {
+      "collision_steps": 200,
+      "any_finger_can_steps": 323,
+      "finger_counts": {
+        "left": {
+          "holding": 72,
+          "both_fingers_when_holding": 72,
+          "any_finger_outside_holding": 30
+        },
+        "right": {
+          "holding": 252,
+          "both_fingers_when_holding": 252,
+          "any_finger_outside_holding": 5
+        }
+      }
+    },
+    "candidate52": {
+      "collision_steps": 0,
+      "any_finger_can_steps": 323,
+      "finger_counts": {
+        "left": {
+          "holding": 72,
+          "both_fingers_when_holding": 72,
+          "any_finger_outside_holding": 19
+        },
+        "right": {
+          "holding": 252,
+          "both_fingers_when_holding": 252,
+          "any_finger_outside_holding": 5
+        }
+      }
+    }
+  }
+}

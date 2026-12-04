@@ -1,0 +1,90 @@
+{
+  "normalized_error": 0.93708735704422,
+  "samples": [
+    {
+      "track_step": 96,
+      "side": "right",
+      "position_m": 0.003695345250889659,
+      "rotation_rad": 0.2640896439552307
+    },
+    {
+      "track_step": 138,
+      "side": "right",
+      "position_m": 0.0040774899534881115,
+      "rotation_rad": 0.2900761365890503
+    },
+    {
+      "track_step": 180,
+      "side": "right",
+      "position_m": 0.003703033784404397,
+      "rotation_rad": 0.2651270627975464
+    },
+    {
+      "track_step": 216,
+      "side": "right",
+      "position_m": 0.00019051598792430013,
+      "rotation_rad": 0.018451670184731483
+    },
+    {
+      "track_step": 258,
+      "side": "right",
+      "position_m": 3.1793645121069858e-06,
+      "rotation_rad": 0.0
+    },
+    {
+      "track_step": 300,
+      "side": "right",
+      "position_m": 3.320760697533842e-06,
+      "rotation_rad": 0.0
+    },
+    {
+      "track_step": 342,
+      "side": "left",
+      "position_m": 0.003959777764976025,
+      "rotation_rad": 0.42168930172920227
+    },
+    {
+      "track_step": 342,
+      "side": "right",
+      "position_m": 4.6298835513880476e-05,
+      "rotation_rad": 0.007109486032277346
+    },
+    {
+      "track_step": 354,
+      "side": "left",
+      "position_m": 0.003392396029084921,
+      "rotation_rad": 0.38422492146492004
+    },
+    {
+      "track_step": 366,
+      "side": "left",
+      "position_m": 0.0028607952408492565,
+      "rotation_rad": 0.3495216369628906
+    },
+    {
+      "track_step": 372,
+      "side": "left",
+      "position_m": 0.0026301322504878044,
+      "rotation_rad": 0.3353715240955353
+    },
+    {
+      "track_step": 384,
+      "side": "left",
+      "position_m": 0.002385578118264675,
+      "rotation_rad": 0.3196409344673157
+    },
+    {
+      "track_step": 396,
+      "side": "left",
+      "position_m": 0.002287648618221283,
+      "rotation_rad": 0.31514886021614075
+    },
+    {
+      "track_step": 408,
+      "side": "left",
+      "position_m": 0.002361891558393836,
+      "rotation_rad": 0.3217792212963104
+    }
+  ],
+  "seconds": 1.2301282070111483
+}

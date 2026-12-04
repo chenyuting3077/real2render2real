@@ -14,7 +14,7 @@ import signal
 import sys
 
 
-def _run_simulation():
+def _run_simulation(bimanual_adapter=None):
     # Spawn workers re-import this script and must never create a SimulationApp.
     import argparse
     import time
@@ -118,12 +118,12 @@ def _run_simulation():
             if args_cli.can_xy is not None:
                 spawn = scene_config.pringles.init_state
                 spawn.pos = (*args_cli.can_xy, spawn.pos[2])
-            OpenArmPringlesBimanual(simulation_app, scene_config, output_dir=output_dir,
-                                   bimanual_data=args_cli.bimanual_data, grasp_source=args_cli.grasp_source,
-                                   saved_grasps=saved_grasps,
-                                   placement_attempts=args_cli.placement_attempts,
-                                   augment_placement=args_cli.augment_placement, vertical_only=args_cli.vertical_only,
-                                   max_successful_envs=args_cli.max_successes, **common)
+            simulator = bimanual_adapter(OpenArmPringlesBimanual) if bimanual_adapter else OpenArmPringlesBimanual
+            simulator(simulation_app, scene_config, output_dir=output_dir,
+                      bimanual_data=args_cli.bimanual_data, grasp_source=args_cli.grasp_source,
+                      saved_grasps=saved_grasps, placement_attempts=args_cli.placement_attempts,
+                      augment_placement=args_cli.augment_placement, vertical_only=args_cli.vertical_only,
+                      max_successful_envs=args_cli.max_successes, **common)
         else:
             from real2render2real.isaaclab_viser.configs.scene_configs.openarm_scene_cfg import OpenArmPringlesPickCfg
             from real2render2real.isaaclab_viser.openarm_simulators.openarm_pringles_pick import OpenArmPringlesPick

@@ -1,0 +1,81 @@
+{
+  "names": [
+    "openarm_left_joint1",
+    "openarm_right_joint1",
+    "openarm_left_joint2",
+    "openarm_right_joint2",
+    "openarm_left_joint3",
+    "openarm_right_joint3",
+    "openarm_left_joint4",
+    "openarm_right_joint4",
+    "openarm_left_joint5",
+    "openarm_right_joint5",
+    "openarm_left_joint6",
+    "openarm_right_joint6",
+    "openarm_left_joint7",
+    "openarm_right_joint7",
+    "openarm_left_finger_joint1",
+    "openarm_right_finger_joint1"
+  ],
+  "score": 0.6446136832237244,
+  "replay_pass": true,
+  "selected": {
+    "left": {
+      "position": [
+        0.0012751654721796513,
+        -0.003084528958424926,
+        0.02536339871585369
+      ],
+      "orientation": [
+        -0.564092301312321,
+        0.41771200622929433,
+        0.5859658492004721,
+        0.40492046011882044
+      ],
+      "width": 0.03276738623316553,
+      "grasp_frame": "sampler",
+      "sampler_index": 803,
+      "video_distance_score_m": 0.061768735256392635,
+      "wrist_orientation": [
+        0.6197684413596812,
+        -0.3752045934244276,
+        -0.5267287082887564,
+        -0.4445958389731728
+      ],
+      "family": "resampled_contact",
+      "source_candidate": 52,
+      "world_z": [
+        0.061542304224749024,
+        -0.9981044758895277,
+        1.6653345369377348e-16
+      ],
+      "contact_yaw_deg": -86.4716560709024
+    },
+    "right": {
+      "position": [
+        -0.00014542040298692882,
+        -0.0003777528472710401,
+        -0.060237541794776917
+      ],
+      "orientation": [
+        0.43718551464323385,
+        0.608594118370121,
+        -0.3578559695455193,
+        0.5571544937735514
+      ],
+      "width": 0.030269142541474246,
+      "video_distance_score_m": 0.007914473565510017,
+      "source_candidate": 5
+    }
+  },
+  "contact_errors": [
+    [
+      1.7724152030496043e-06,
+      0.0009765625
+    ],
+    [
+      0.004184781573712826,
+      0.2973213195800781
+    ]
+  ]
+}

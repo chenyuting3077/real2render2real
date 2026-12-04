@@ -1,0 +1,745 @@
+diff --git a/real2render2real/isaaclab_viser/openarm_simulators/openarm_pringles_bimanual.py b/real2render2real/isaaclab_viser/openarm_simulators/openarm_pringles_bimanual.py
+index 2560cd4..4fba061 100644
+--- a/real2render2real/isaaclab_viser/openarm_simulators/openarm_pringles_bimanual.py
++++ b/real2render2real/isaaclab_viser/openarm_simulators/openarm_pringles_bimanual.py
+@@ -122,7 +122,7 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
+             return self.video_grasps[side]
+         return self.selected_grasps[env][side]
+ 
+-    def _screen_video_grasps(self):
++    def _screen_video_grasps(self, observe_verified=None):
+         """Test video-ranked candidates on recorded contact poses using the native IK.
+ 
+         This changes grasp choice and rigid initial placement only. The input
+@@ -163,7 +163,7 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
+         pair_count = max(map(len, pool))
+         scores = np.full((self.scene.num_envs, 2, pair_count), np.inf)
+ 
+-        def evaluate(pair_indices):
++        def evaluate(pair_indices, observe=None):
+             if self.stop_requested():
+                 raise InterruptedError("Cancelled during video grasp screening")
+             self.controller.reset()
+@@ -189,6 +189,8 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
+                     ep = np.linalg.norm(actual[:, i, 4:]-targets[:, i, :3], axis=-1)
+                     qa, qt = actual[:, i, :4], targets[:, i, 3:]
+                     er = 2*np.arccos(np.clip(np.abs(np.sum(qa*qt, axis=-1)), 0, 1))
++                    if observe is not None:
++                        observe(frame, SIDES[i], ep, er)
+                     worst[:, i] = np.maximum(worst[:, i], np.maximum(ep/.02, er/.45))
+             return worst
+ 
+@@ -209,7 +211,7 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
+                     for env in range(self.scene.num_envs)]
+         print(f"[INFO]: Screened {self.grasp_source} grasp IDs: "
+               f"{[[pair[s]['source_candidate'] for s in SIDES] for pair in selected]}", flush=True)
+-        return best, evaluate(best).max(axis=-1), selected
++        return best, evaluate(best, observe_verified).max(axis=-1), selected
+ 
+     def _handle_reset(self):
+         super()._handle_reset()
+diff --git a/scripts/openarm/run_openarm_pringles.py b/scripts/openarm/run_openarm_pringles.py
+index 58c89b1..2dbb994 100644
+--- a/scripts/openarm/run_openarm_pringles.py
++++ b/scripts/openarm/run_openarm_pringles.py
+@@ -14,7 +14,7 @@ import signal
+ import sys
+ 
+ 
+-def _run_simulation():
++def _run_simulation(bimanual_adapter=None):
+     # Spawn workers re-import this script and must never create a SimulationApp.
+     import argparse
+     import time
+@@ -118,12 +118,12 @@ def _run_simulation():
+             if args_cli.can_xy is not None:
+                 spawn = scene_config.pringles.init_state
+                 spawn.pos = (*args_cli.can_xy, spawn.pos[2])
+-            OpenArmPringlesBimanual(simulation_app, scene_config, output_dir=output_dir,
+-                                   bimanual_data=args_cli.bimanual_data, grasp_source=args_cli.grasp_source,
+-                                   saved_grasps=saved_grasps,
+-                                   placement_attempts=args_cli.placement_attempts,
+-                                   augment_placement=args_cli.augment_placement, vertical_only=args_cli.vertical_only,
+-                                   max_successful_envs=args_cli.max_successes, **common)
++            simulator = bimanual_adapter(OpenArmPringlesBimanual) if bimanual_adapter else OpenArmPringlesBimanual
++            simulator(simulation_app, scene_config, output_dir=output_dir,
++                      bimanual_data=args_cli.bimanual_data, grasp_source=args_cli.grasp_source,
++                      saved_grasps=saved_grasps, placement_attempts=args_cli.placement_attempts,
++                      augment_placement=args_cli.augment_placement, vertical_only=args_cli.vertical_only,
++                      max_successful_envs=args_cli.max_successes, **common)
+         else:
+             from real2render2real.isaaclab_viser.configs.scene_configs.openarm_scene_cfg import OpenArmPringlesPickCfg
+             from real2render2real.isaaclab_viser.openarm_simulators.openarm_pringles_pick import OpenArmPringlesPick
+diff --git a/scripts/openarm/evaluate_bimanual_grasps.py b/scripts/openarm/evaluate_bimanual_grasps.py
+new file mode 100644
+index 0000000..124db54
+--- /dev/null
++++ b/scripts/openarm/evaluate_bimanual_grasps.py
+@@ -0,0 +1,157 @@
++"""Evaluate a frozen left-grasp pool with a fixed right transform using preserved replay."""
++
++import argparse
++import copy
++import csv
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++from time import perf_counter
++
++import numpy as np
++
++HERE = Path(__file__).resolve().parent
++REPO = HERE.parents[1]
++SNAPSHOT = REPO / "visualization_output/retargeting_audit_20261203"
++
++
++def load(path):
++    return json.loads(path.read_text())
++
++
++def save(path, value):
++    path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
++
++
++def run(args, log, env):
++    started = perf_counter()
++    with log.open("w") as stream:
++        subprocess.run(args, cwd=REPO, stdout=stream, stderr=subprocess.STDOUT, env=env, check=True)
++    return perf_counter() - started
++
++
++def compare_smoke(folder, fixture):
++    for file, keys in [
++        ("trajectory.npz", ("count", "objects", "targets", "closed", "joints", "ee")),
++        ("links.npz", ("names", "poses")),
++    ]:
++        with np.load(folder / file) as a, np.load(fixture / file) as b:
++            for key in keys:
++                np.testing.assert_array_equal(a[key], b[key], err_msg=f"{folder.name} {key}")
++
++    def hits(path):
++        with path.open() as f:
++            return [
++                tuple(r[k] for k in ("count", "phase", "category", "link_a", "link_b"))
++                for r in csv.DictReader(f)
++            ]
++
++    if hits(folder / "collision_pairs.csv") != hits(fixture / "collision_pairs.csv"):
++        raise RuntimeError(f"Smoke collision mismatch: {folder}")
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--output", required=True, type=Path, help="new directory in this checkout")
++    parser.add_argument("--pool", type=Path, default=SNAPSHOT / "search/input.json")
++    parser.add_argument("--fixtures", type=Path, default=SNAPSHOT)
++    parser.add_argument(
++        "--dig-config",
++        type=Path,
++        default=REPO
++        / "outputs/pringles/track_handover_10fps/replay_comparison/no_twist/dig/2026-10-30_181519/config.yml",
++    )
++    parser.add_argument("--coal-python", required=True, type=Path)
++    args = parser.parse_args()
++    root = args.output.resolve()
++    root.relative_to(REPO)
++    root.mkdir(parents=True, exist_ok=False)
++    start = perf_counter()
++    data = load(args.pool)
++    save(root / "pool.json", data)
++    # Keep the dataset alias: the replay locates track/keyframes.txt relative to this path.
++    config = dict(
++        dig_config=str(args.dig_config.absolute()),
++        seed=0,
++        can_xy=[0.31, 0.01],
++        pool=str(args.pool.resolve()),
++        fixtures=str(args.fixtures.resolve()),
++        python=sys.executable,
++        coal_python=str(args.coal_python.absolute()),
++    )
++    save(root / "config.json", config)
++    right = data["hands"]["right"]["grasp_candidates"]
++    if len(right) != 1:
++        raise ValueError("Expected a fixed right-hand transform")
++    ids = []
++    for grasp in data["hands"]["left"]["grasp_candidates"]:
++        cid = grasp["source_candidate"]
++        if type(cid) is not int or cid < 0 or cid in ids:
++            raise ValueError(f"Expected a unique non-negative integer source ID, got {cid!r}")
++        folder = root / str(cid)
++        folder.mkdir()
++        pair = copy.deepcopy(data)
++        pair["hands"]["left"].update(grasp_candidates=[grasp], selected_grasp=0)
++        pair["hands"]["right"]["selected_grasp"] = 0
++        save(folder / "handoff.json", pair)
++        ids.append(cid)
++
++    sim_env = dict(os.environ, OMNI_KIT_ACCEPT_EULA="YES", PYTHONNOUSERSITE="1", OPENBLAS_NUM_THREADS="1")
++    coal_env = dict(os.environ)
++    coal_env.pop("PYTHONPATH", None)
++    # Wheels built with cmeel place native dependencies alongside the package.
++    libs = list(
++        args.coal_python.absolute().parent.parent.glob("lib/python*/site-packages/cmeel.prefix/lib")
++    )
++    if libs:
++        coal_env["LD_LIBRARY_PATH"] = str(libs[0]) + ":" + coal_env.get("LD_LIBRARY_PATH", "")
++
++    def worker(stage, selected, log):
++        return run(
++            [
++                sys.executable,
++                str(HERE / "grasp_evaluation_worker.py"),
++                stage,
++                str(root),
++                *map(str, selected),
++            ],
++            log,
++            sim_env,
++        )
++
++    def replay(cid):
++        folder = root / str(cid)
++        duration = worker("replay", [cid], folder / "isaac.log")
++        if not (folder / "replay.json").exists():
++            raise RuntimeError(f"Missing replay data; see {folder}/isaac.log")
++        audit_s = run(
++            [str(args.coal_python), str(HERE / "grasp_link_audit.py"), str(folder)],
++            folder / "audit.log",
++            coal_env,
++        )
++        save(folder / "cost.json", dict(replay_worker_s=duration, audit_worker_s=audit_s))
++
++    smoke = {0: "baseline", 52: "candidate52"}
++    for cid, fixture in smoke.items():
++        replay(cid)
++        compare_smoke(root / str(cid), args.fixtures / fixture)
++    save(
++        root / "smoke.json", dict(ids=list(smoke), exact_trajectory=True, exact_links=True, exact_hits=True)
++    )
++    remaining = [cid for cid in ids if cid not in smoke]
++    screen_s = worker("screen", remaining, root / "screen.log") if remaining else 0
++    if remaining and not (root / "screen.complete").exists():
++        raise RuntimeError("Incomplete gate sweep; see screen.log")
++    for cid in remaining:
++        gate = load(root / str(cid) / "gate.json")
++        if gate["normalized_error"] <= 1:
++            replay(cid)
++    from grasp_evaluation_metrics import summarize
++
++    summarize(root, ids, screen_s, perf_counter() - start)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/scripts/openarm/grasp_evaluation_worker.py b/scripts/openarm/grasp_evaluation_worker.py
+new file mode 100644
+index 0000000..1cd7d0b
+--- /dev/null
++++ b/scripts/openarm/grasp_evaluation_worker.py
+@@ -0,0 +1,120 @@
++"""Isolated Isaac worker. The parent evaluates fixed pairs with the native replay."""
++
++import json
++from pathlib import Path
++import sys
++from time import perf_counter
++
++import numpy as np
++
++from run_openarm_pringles import _run_simulation
++
++
++def main():
++    stage, output, *ids = sys.argv[1:]
++    root = Path(output)
++    ids = [int(value) for value in ids]
++    config = json.loads((root / "config.json").read_text())
++    pool = json.loads((root / "pool.json").read_text())
++    candidates = pool["hands"]["left"]["grasp_candidates"]
++    indices = {g["source_candidate"]: i for i, g in enumerate(candidates)}
++    folder = root / str(ids[0])
++    metadata = root / "pool.json" if stage == "screen" else folder / "handoff.json"
++    sys.argv = [
++        sys.argv[0],
++        "--task",
++        "bimanual-track",
++        "--grasp-source",
++        "preserved",
++        "--bimanual-data",
++        str(metadata),
++        "--dig-config",
++        config["dig_config"],
++        "--output-dir",
++        str(folder),
++        "--num-envs",
++        "1",
++        "--seed",
++        str(config["seed"]),
++        "--can-xy",
++        *map(str, config["can_xy"]),
++        "--max-episodes",
++        "1",
++        "--auto-start",
++        "--no-save",
++        "--headless",
++    ]
++
++    def instrument(base):
++        class MeasuredReplay(base):
++            def _screen_video_grasps(self):
++                valid = self.valid_grasp_indices["left"]
++                for candidate_id in ids:
++                    started = perf_counter()
++                    index = indices[candidate_id] if stage == "screen" else 0
++                    if index not in valid:
++                        raise ValueError(f"Candidate {candidate_id} failed input geometry validation")
++                    self.valid_grasp_indices["left"] = [index]
++                    samples = []
++
++                    def observe(frame, side, ep, er):
++                        samples.append(
++                            dict(
++                                track_step=int(frame),
++                                side=side,
++                                position_m=float(ep[0]),
++                                rotation_rad=float(er[0]),
++                            )
++                        )
++
++                    result = super()._screen_video_grasps(observe)
++                    seconds = perf_counter() - started
++                    gate = dict(normalized_error=float(result[1][0]), samples=samples, seconds=seconds)
++                    path = root / str(candidate_id) / "gate.json"
++                    if stage == "screen" or not path.exists():
++                        path.write_text(json.dumps(gate, indent=2))
++                    else:
++                        previous = json.loads(path.read_text())
++                        if (
++                            previous["samples"] != samples
++                            or previous["normalized_error"] != gate["normalized_error"]
++                        ):
++                            raise RuntimeError(f"Screen and replay disagree for {candidate_id}")
++                if stage == "screen":
++                    (root / "screen.complete").touch()
++                    raise SystemExit(0)
++                self.replay_started = perf_counter()
++                self.link_trace = []
++                return result
++
++            def _handle_manipulation(self, count):
++                super()._handle_manipulation(count)
++                poses = self.robot.data.body_state_w[0, :, :7].clone()
++                poses[:, :3] -= self.scene.env_origins[0]
++                self.link_trace.append(poses.cpu().numpy())
++
++            def _finish_episode(self):
++                if getattr(self, "link_trace", None):
++                    arrays = {
++                        k: np.asarray(v) if k in ("count", "closed") else np.asarray(v)[:, 0]
++                        for k, v in self.audit.items()
++                    }
++                    np.savez_compressed(folder / "trajectory.npz", **arrays)
++                    np.savez_compressed(
++                        folder / "links.npz", poses=self.link_trace, names=self.robot.body_names
++                    )
++                    result = dict(
++                        names=[self.robot.joint_names[i] for i in self.log_joint_ids],
++                        replay_pass=bool(self.success_envs[0]),
++                        seconds=perf_counter() - self.replay_started,
++                    )
++                    (folder / "replay.json").write_text(json.dumps(result))
++                return super()._finish_episode()
++
++        return MeasuredReplay
++
++    _run_simulation(instrument)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/scripts/openarm/grasp_evaluation_metrics.py b/scripts/openarm/grasp_evaluation_metrics.py
+new file mode 100644
+index 0000000..56e4f67
+--- /dev/null
++++ b/scripts/openarm/grasp_evaluation_metrics.py
+@@ -0,0 +1,268 @@
++"""Raw gate, trajectory, contact and timing metrics for a completed fixed-pair sweep."""
++
++from collections import Counter, defaultdict
++import csv
++import json
++from pathlib import Path
++
++import numpy as np
++from scipy.spatial.transform import Rotation
++
++
++def read(path):
++    return json.loads(path.read_text())
++
++
++def write_csv(path, rows):
++    fields = dict.fromkeys(key for row in rows for key in row)
++    with path.open("w") as f:
++        writer = csv.DictWriter(f, fieldnames=list(fields))
++        writer.writeheader()
++        for row in rows:
++            writer.writerow(
++                {k: json.dumps(v) if isinstance(v, (list, dict)) else v for k, v in row.items()}
++            )
++
++
++def rot(q):
++    return Rotation.from_quat(np.roll(q, -1, axis=-1))
++
++
++def gate_metrics(gate):
++    samples = gate["samples"]
++    failed = Counter()
++    passed = 0
++    for sample in samples:
++        p, r = sample["position_m"], sample["rotation_rad"]
++        if p > 0.02:
++            failed[sample["side"] + "_position"] += 1
++        if r > 0.45:
++            failed[sample["side"] + "_orientation"] += 1
++        passed += p <= 0.02 and r <= 0.45
++    rate = passed / len(samples)
++    accepted = gate["normalized_error"] <= 1
++    if accepted != (passed == len(samples)):
++        raise ValueError("Gate observations inconsistent with the native decision")
++    return dict(
++        gate_pass=accepted,
++        gate_error=gate["normalized_error"],
++        gate_failures=dict(failed),
++        ik_sample_success_rate=rate,
++        ik_samples=len(samples),
++        ik_samples_passed=passed,
++        gate_max_position_mm=max(s["position_m"] for s in samples) * 1000,
++        gate_max_rotation_deg=float(np.rad2deg(max(s["rotation_rad"] for s in samples))),
++        gate_evaluation_s=gate["seconds"],
++    )
++
++
++def trajectory_metrics(folder, baseline):
++    replay = read(folder / "replay.json")
++    with np.load(folder / "trajectory.npz") as a:
++        for k in ("objects", "count", "closed"):
++            np.testing.assert_array_equal(a[k], baseline[k])
++        np.testing.assert_array_equal(a["targets"][:, 1], baseline["targets"][:, 1])
++        count, closed = a["count"], a["closed"]
++        targets, actual = a["targets"], a["ee"]
++        xyz = np.linalg.norm(actual[:, :, :3] - targets[:, :, :3], axis=-1) * 1000
++        angle = np.rad2deg(
++            (rot(actual[:, :, 3:].reshape(-1, 4)).inv() * rot(targets[:, :, 3:].reshape(-1, 4))).magnitude()
++        ).reshape(closed.shape)
++        maxima = np.abs(np.diff(a["joints"], axis=0)).max(axis=0)
++    joint_deg, finger_mm = {}, {}
++    for name, step in zip(replay["names"], maxima):
++        if "finger" in name:
++            finger_mm[name] = float(step * 1000)
++        else:
++            joint_deg[name] = float(np.rad2deg(step))
++    status = (xyz <= 20) & (angle <= np.rad2deg(0.45))
++    result = dict(
++        replay_pass=replay["replay_pass"],
++        steps=len(count),
++        replay_and_record_s=replay["seconds"],
++        full_tcp_pass_rate=float(status.all(axis=1).mean()),
++        tcp_position_max_mm=float(xyz.max()),
++        tcp_rotation_max_deg=float(angle.max()),
++        tcp_position_mean_mm=float(xyz.mean()),
++        tcp_rotation_mean_deg=float(angle.mean()),
++        max_joint_step_deg=max(joint_deg.values()),
++        joint_step_deg=joint_deg,
++        finger_step_mm=finger_mm,
++    )
++    for side_i, side in enumerate(("left", "right")):
++        mask = closed[:, side_i]
++        result.update(
++            {
++                f"{side}_tcp_max_mm": float(xyz[:, side_i].max()),
++                f"{side}_tcp_max_deg": float(angle[:, side_i].max()),
++                f"{side}_holding_tcp_max_mm": float(xyz[mask, side_i].max()),
++                f"{side}_holding_tcp_max_deg": float(angle[mask, side_i].max()),
++                f"{side}_holding_tcp_pass_rate": float(status[mask, side_i].mean()),
++            }
++        )
++
++    with (folder / "collision_pairs.csv").open() as f:
++        hits = list(csv.DictReader(f))
++    by_type = defaultdict(set)
++    category_contacts = Counter()
++    pair_counts = Counter()
++    bad = set()
++    finger = defaultdict(set)
++    for hit in hits:
++        t, a, b, kind = int(hit["count"]), hit["link_a"], hit["link_b"], hit["category"]
++        if kind == "robot":
++            if "body_link0" in (a + b):
++                kind = "torso_arm"
++            elif a.split("_")[1] == b.split("_")[1]:
++                kind = "same_arm"
++            else:
++                kind = "inter_arm"
++        by_type[kind].add(t)
++        category_contacts[kind] += 1
++        pair_counts[a + " / " + b] += 1
++        if kind == "finger_can":
++            finger[a].add(t)
++        else:
++            bad.add(t)
++    result.update(
++        collision_steps=len(bad),
++        collision_fraction=len(bad) / len(count),
++        pair_hit_counts=dict(pair_counts),
++    )
++    for kind in ("same_arm", "inter_arm", "torso_arm", "arm_can", "finger_can", "pad", "ground"):
++        result[kind + "_steps"] = len(by_type[kind])
++        result[kind + "_pair_hits"] = category_contacts[kind]
++    fingers = {}
++    counts = set(map(int, count))
++    for i, side in enumerate(("left", "right")):
++        held = set(map(int, count[closed[:, i]]))
++        f1, f2 = (finger[f"openarm_{side}_{j}_finger"] for j in ("left", "right"))
++        for mode, period in (("holding", held), ("nonholding", counts - held)):
++            prefix = side + "_" + mode
++            fingers[prefix + "_steps"] = len(period)
++            fingers[prefix + "_any_finger_steps"] = len(period & (f1 | f2))
++            fingers[prefix + "_both_finger_steps"] = len(period & f1 & f2)
++            fingers[prefix + "_finger_pair_hits"] = len(period & f1) + len(period & f2)
++    result.update(fingers)
++    from itertools import accumulate
++
++    past = list(accumulate(closed.any(axis=1), lambda x, y: x or y))
++    phase_counts = defaultdict(list)
++    for t, (left, right), seen in zip(count, closed, past):
++        if left and right:
++            phase = "handover"
++        elif left:
++            phase = "left_transport_right_retreat"
++        elif right:
++            phase = "right_transport"
++        else:
++            phase = "retreat" if seen else "approach"
++        phase_counts[phase].append(int(t))
++    result["phases"] = {
++        phase: dict(
++            steps=len(ts),
++            collision_steps=len(bad.intersection(ts)),
++            collision_fraction=len(bad.intersection(ts)) / len(ts),
++        )
++        for phase, ts in phase_counts.items()
++    }
++    return result
++
++
++def frontier(rows, axes):
++    feasible = [r for r in rows if r.get("replay_pass")]
++
++    def dominates(a, b):
++        return all(a[k] <= b[k] for k in axes) and any(a[k] < b[k] for k in axes)
++
++    return [r["source_id"] for r in feasible if not any(dominates(s, r) for s in feasible)]
++
++
++def summarize(root, ids, screen_worker_s, elapsed):
++    root = Path(root)
++    base = read(root / "0" / "handoff.json")["hands"]["left"]["grasp_candidates"][0]
++    rows = []
++    phases = []
++    joint_rows = []
++    pair_rows = []
++    gate_rows = []
++    with np.load(root / "0" / "trajectory.npz") as baseline:
++        for cid in ids:
++            folder = root / str(cid)
++            hands = read(folder / "handoff.json")["hands"]
++            left, right = [hands[s]["grasp_candidates"][0] for s in ("left", "right")]
++            row = dict(
++                source_id=cid,
++                generation_type=left["family"],
++                group="resampled" if left["family"] == "resampled_contact" else "fixed_center",
++                left_grasp=left,
++                right_grasp=right,
++                handoff=f"{cid}/handoff.json",
++                translation_deviation_mm=float(
++                    np.linalg.norm(np.subtract(left["position"], base["position"])) * 1000
++                ),
++                rotation_deviation_deg=float(
++                    np.rad2deg((rot(base["orientation"]).inv() * rot(left["orientation"])).magnitude())
++                ),
++            )
++            gate = read(folder / "gate.json")
++            row.update(gate_metrics(gate))
++            for sample in gate["samples"]:
++                gate_rows.append(dict(source_id=cid, **sample))
++            row["trajectory_evaluated"] = row["gate_pass"]
++            if row["gate_pass"]:
++                row.update(trajectory_metrics(folder, baseline))
++                row.update(read(folder / "cost.json"))
++                for joint, angle in row["joint_step_deg"].items():
++                    joint_rows.append(dict(source_id=cid, joint=joint, max_step=angle, unit="deg"))
++                for joint, length in row["finger_step_mm"].items():
++                    joint_rows.append(dict(source_id=cid, joint=joint, max_step=length, unit="mm"))
++                for pair, hits in row["pair_hit_counts"].items():
++                    pair_rows.append(dict(source_id=cid, pair=pair, intersecting_steps=hits))
++                for phase, data in row["phases"].items():
++                    phases.append(dict(source_id=cid, phase=phase, **data))
++            cost = row["gate_evaluation_s"] if cid not in (0, 52) else 0.0
++            row["attributed_seconds"] = (
++                cost + row.get("replay_worker_s", 0.0) + row.get("audit_worker_s", 0.0)
++            )
++            rows.append(row)
++    objectives = {
++        "collision_and_left_joint5": ["collision_fraction", "left_joint5_step_deg"],
++        "collision_and_nonholding_left_finger": ["collision_fraction", "left_nonholding_any_finger_steps"],
++        "collision_posture_and_pose_change": [
++            "collision_fraction",
++            "max_joint_step_deg",
++            "translation_deviation_mm",
++            "rotation_deviation_deg",
++        ],
++    }
++    for row in rows:
++        if row["trajectory_evaluated"]:
++            row["left_joint5_step_deg"] = row["joint_step_deg"]["openarm_left_joint5"]
++    pareto = {name: dict(minimize=axes, ids=frontier(rows, axes)) for name, axes in objectives.items()}
++    groups = {}
++    for name in ("fixed_center", "resampled", "all"):
++        subset = [r for r in rows if name == "all" or r["group"] == name]
++        full = [r for r in subset if r["trajectory_evaluated"]]
++        groups[name] = dict(
++            candidates=len(subset),
++            gate_pass=len(full),
++            replay_pass=sum(r["replay_pass"] for r in full),
++            collision=sum(r["collision_steps"] > 0 for r in full),
++            zero_collision=sum(r["collision_steps"] == 0 for r in full),
++        )
++    summary = dict(
++        groups=groups,
++        pareto=pareto,
++        wall_seconds=elapsed,
++        gate_sweep_worker_seconds=screen_worker_s,
++        attributed_seconds=sum(r["attributed_seconds"] for r in rows),
++        coverage="686 discrete 60 Hz steps; 291 tested pairs; no swept test. Finger-can recorded separately at all steps. Adjacent mesh links, link0 vs environment, environment-environment, meshless frames and unmodeled surfaces excluded.",
++    )
++    for name, obj in [("results", rows), ("summary", summary)]:
++        (root / (name + ".json")).write_text(json.dumps(obj, indent=2, allow_nan=False) + "\n")
++    write_csv(root / "results.csv", rows)
++    write_csv(root / "phases.csv", phases)
++    write_csv(root / "joint_steps.csv", joint_rows)
++    write_csv(root / "pair_hits.csv", pair_rows)
++    write_csv(root / "gate_samples.csv", gate_rows)
+diff --git a/scripts/openarm/grasp_link_audit.py b/scripts/openarm/grasp_link_audit.py
+new file mode 100644
+index 0000000..6a328a7
+--- /dev/null
++++ b/scripts/openarm/grasp_link_audit.py
+@@ -0,0 +1,104 @@
++"""Offline OpenArm scene audit from recorded Isaac link poses (one sample per step)."""
++
++import csv
++import itertools
++from pathlib import Path
++import sys
++from xml.etree import ElementTree
++
++import coal
++import numpy as np
++from scipy.spatial.transform import Rotation
++
++REPO = Path(__file__).resolve().parents[2]
++
++
++def link_models(urdf):
++    tree = ElementTree.parse(urdf)
++    loader = coal.MeshLoader()
++    models, offsets = {}, {}
++    for link in tree.findall("link"):
++        for collision in link.findall("collision"):
++            name = link.get("name")
++            if name in models:
++                raise ValueError(f"Multiple collision shapes on {name}")
++            mesh = collision.find("geometry/mesh")
++            models[name] = loader.load(
++                str(urdf.parent / mesh.get("filename")), np.fromstring(mesh.get("scale"), sep=" ")
++            )
++            origin = collision.find("origin")
++            offset = np.eye(4)
++            offset[:3, :3] = Rotation.from_euler(
++                "xyz", np.fromstring(origin.get("rpy", "0 0 0"), sep=" ")
++            ).as_matrix()
++            offset[:3, 3] = np.fromstring(origin.get("xyz", "0 0 0"), sep=" ")
++            offsets[name] = offset
++    adjacent = {
++        frozenset(j.find(k).get("link") for k in ("parent", "child")) for j in tree.findall("joint")
++    }
++    pairs = [
++        (a, b, "robot") for a, b in itertools.combinations(models, 2) if frozenset((a, b)) not in adjacent
++    ]
++    for name in models:
++        if not name.endswith("link0"):
++            pairs.extend(
++                [
++                    (name, "pad", "pad"),
++                    (name, "ground", "ground"),
++                    (name, "can", "finger_can" if "finger" in name else "arm_can"),
++                ]
++            )
++    mesh = next((REPO / "outputs/pringles/state_rigid_20261104_193955").glob("*fixed_normals_centered.obj"))
++    hull = loader.load(str(mesh))
++    hull.buildConvexHull(True, "Qt")
++    models.update(
++        can=hull.convex,
++        pad=coal.Box(0.48, 0.57, 0.28),
++        ground=coal.Halfspace(np.array([0.0, 0.0, 1.0]), 0.0),
++    )
++    return models, offsets, pairs
++
++
++def phases(closed):
++    seen = False
++    for left, right in closed:
++        if left and right:
++            yield "handover"
++        elif left:
++            yield "left_transport_right_retreat"
++        elif right:
++            yield "right_transport"
++        else:
++            yield "retreat" if seen else "approach"
++        seen |= bool(left or right)
++
++
++def main(folder):
++    models, offsets, pairs = link_models(REPO / "data/openarm_description/openarm_bimanual.urdf")
++    request = coal.CollisionRequest()
++    poses = {"pad": coal.Transform3s(np.eye(3), np.array([0.27, 0.0, 0.14])), "ground": coal.Transform3s()}
++    with np.load(folder / "links.npz") as links, np.load(folder / "trajectory.npz") as traj:
++        indices = [links["names"].tolist().index(n) for n in offsets]
++        bodies = links["poses"][:, indices]
++        with (folder / "collision_pairs.csv").open("w") as stream:
++            writer = csv.writer(stream)
++            writer.writerow(("count", "phase", "category", "link_a", "link_b"))
++            for count, phase, frame, obj in zip(
++                traj["count"], phases(traj["closed"]), bodies, traj["objects"], strict=True
++            ):
++                for (name, offset), pose in zip(offsets.items(), frame):
++                    world = np.eye(4)
++                    world[:3, :3] = Rotation.from_quat(pose[[4, 5, 6, 3]]).as_matrix()
++                    world[:3, 3] = pose[:3]
++                    m = world @ offset
++                    poses[name] = coal.Transform3s(m[:3, :3], m[:3, 3])
++                poses["can"] = coal.Transform3s(Rotation.from_quat(obj[[4, 5, 6, 3]]).as_matrix(), obj[:3])
++                for a, b, category in pairs:
++                    if coal.collide(
++                        models[a], poses[a], models[b], poses[b], request, coal.CollisionResult()
++                    ):
++                        writer.writerow((count, phase, category, a, b))
++
++
++if __name__ == "__main__":
++    main(Path(sys.argv[1]))

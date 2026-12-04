@@ -1,0 +1,67 @@
+{
+  "groups": {
+    "fixed_center": {
+      "candidates": 24,
+      "gate_pass": 9,
+      "replay_pass": 9,
+      "collision": 7,
+      "zero_collision": 2
+    },
+    "resampled": {
+      "candidates": 44,
+      "gate_pass": 13,
+      "replay_pass": 13,
+      "collision": 6,
+      "zero_collision": 7
+    },
+    "all": {
+      "candidates": 68,
+      "gate_pass": 22,
+      "replay_pass": 22,
+      "collision": 13,
+      "zero_collision": 9
+    }
+  },
+  "pareto": {
+    "collision_and_left_joint5": {
+      "minimize": [
+        "collision_fraction",
+        "left_joint5_step_deg"
+      ],
+      "ids": [
+        48,
+        52,
+        56,
+        67
+      ]
+    },
+    "collision_and_nonholding_left_finger": {
+      "minimize": [
+        "collision_fraction",
+        "left_nonholding_any_finger_steps"
+      ],
+      "ids": [
+        44
+      ]
+    },
+    "collision_posture_and_pose_change": {
+      "minimize": [
+        "collision_fraction",
+        "max_joint_step_deg",
+        "translation_deviation_mm",
+        "rotation_deviation_deg"
+      ],
+      "ids": [
+        0,
+        16,
+        26,
+        33
+      ]
+    }
+  },
+  "wall_seconds": 1453.6396490097045,
+  "gate_sweep_worker_seconds": 105.82414817810059,
+  "attributed_seconds": 1410.9550997159909,
+  "coverage": "686 discrete 60 Hz steps; 291 tested pairs; no swept test. Finger-can recorded separately at all steps. Adjacent mesh links, link0 vs environment, environment-environment, meshless frames and unmodeled surfaces excluded.",
+  "timing_note": "Active wall time estimated from original file timestamps through the interrupted first replay of 67 plus timed isolated replay/audit, excluding overnight idle time. Gate worker duration estimated from smoke completion to screen.complete."
+}

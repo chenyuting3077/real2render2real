@@ -1,0 +1,15 @@
+{
+  "commit": "4a8827d31a12fdc35a5ea20bc6703ff30187e4f6",
+  "branch": "experiment/openarm-preserve-grasp-frames",
+  "sha256": {
+    "scripts/openarm/run_openarm_pringles.py": "d3ef469df08b11c049215b19848d384de588ce4ed46e77304b6e8de119b8df8b",
+    "real2render2real/isaaclab_viser/openarm_simulators/openarm_pringles_bimanual.py": "dcf5469580c1b7a64f6fa59ba70a50222858a1d8fa283c755b9cf1c8d5b9187e",
+    "scripts/openarm/evaluate_bimanual_grasps.py": "fd061be7f16db00e0c64848457030c4187dc194063e1ae33d66a2781cdd45470",
+    "scripts/openarm/grasp_evaluation_worker.py": "323865b5810f197b3650ef34344a7c0ef8026d037de47736606588a9591f9200",
+    "scripts/openarm/grasp_evaluation_metrics.py": "18e849265abcc718811f473ca9524ab6cff59604fc1aef2c1dbe95958adf0eb3",
+    "scripts/openarm/grasp_link_audit.py": "cedd9fae50a31ff165f472e11dad4b2af9e093a5d9235919351b77764c907c86",
+    "/home/csl/real2render2real/outputs/pringles/track_handover_10fps/replay_comparison/no_twist/dig/2026-10-30_181519/config.yml": "4fc7e83d06706fae8d3fe49f1dfb39c763a3c24e6c76a47360445181b49517ed",
+    "/home/csl/real2render2real/visualization_output/retargeting_audit_20261203/search/input.json": "fdb2ab8f2026c42651ac5b59f781cd0f31efe378dc1d56a77ac4857a2c2dcc3e",
+    "/home/csl/real2render2real/outputs/pringles/track_handover_10fps/replay_comparison/no_twist/track/keyframes.txt": "94e0f1258e4db392e0e3523acdf9c5256a668bab1dcae8958ccb250388463dae"
+  }
+}

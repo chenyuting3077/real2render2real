@@ -1,0 +1,4 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+env -u PYTHONPATH OPENBLAS_NUM_THREADS=1 LD_LIBRARY_PATH=/home/csl/Stanley_ws/lerobot_openarm/.venv/lib/python3.12/site-packages/cmeel.prefix/lib /home/csl/Stanley_ws/lerobot_openarm/.venv/bin/python scripts/openarm/coupled_ik_study.py "$@"

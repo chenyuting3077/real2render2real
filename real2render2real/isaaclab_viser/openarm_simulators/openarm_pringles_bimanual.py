@@ -122,7 +122,7 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
             return self.video_grasps[side]
         return self.selected_grasps[env][side]
 
-    def _screen_video_grasps(self):
+    def _screen_video_grasps(self, observe_verified=None):
         """Test video-ranked candidates on recorded contact poses using the native IK.
 
         This changes grasp choice and rigid initial placement only. The input
@@ -163,7 +163,7 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
         pair_count = max(map(len, pool))
         scores = np.full((self.scene.num_envs, 2, pair_count), np.inf)
 
-        def evaluate(pair_indices):
+        def evaluate(pair_indices, observe=None):
             if self.stop_requested():
                 raise InterruptedError("Cancelled during video grasp screening")
             self.controller.reset()
@@ -189,6 +189,8 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
                     ep = np.linalg.norm(actual[:, i, 4:]-targets[:, i, :3], axis=-1)
                     qa, qt = actual[:, i, :4], targets[:, i, 3:]
                     er = 2*np.arccos(np.clip(np.abs(np.sum(qa*qt, axis=-1)), 0, 1))
+                    if observe is not None:
+                        observe(frame, SIDES[i], ep, er)
                     worst[:, i] = np.maximum(worst[:, i], np.maximum(ep/.02, er/.45))
             return worst
 
@@ -209,7 +211,7 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
                     for env in range(self.scene.num_envs)]
         print(f"[INFO]: Screened {self.grasp_source} grasp IDs: "
               f"{[[pair[s]['source_candidate'] for s in SIDES] for pair in selected]}", flush=True)
-        return best, evaluate(best).max(axis=-1), selected
+        return best, evaluate(best, observe_verified).max(axis=-1), selected
 
     def _handle_reset(self):
         super()._handle_reset()

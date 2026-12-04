@@ -1,0 +1,104 @@
+{
+  "posecheck-auto-wrist": {
+    "steps": 686,
+    "identical": {
+      "objects": true,
+      "closed": true,
+      "count": true
+    },
+    "fk_max_mm": 1.0693199606287291,
+    "ids": [
+      0,
+      5
+    ],
+    "screen_score": 0.7662542462348938,
+    "replay_pass": true,
+    "max": {
+      "left_tcp_mm": 4.420696270235529,
+      "right_tcp_mm": 4.184784802775788,
+      "left_tcp_deg": 19.837108819220806,
+      "right_tcp_deg": 17.035169410855787,
+      "left_joint5_step_deg": 4.273840427398682,
+      "right_joint5_step_deg": 44.075923919677734
+    },
+    "collision_steps": 200,
+    "category_frames": {
+      "finger_can": 323,
+      "arm_can": 4,
+      "robot": 196
+    },
+    "pair_counts": {
+      "openarm_right_right_finger / can": 257,
+      "openarm_right_left_finger / can": 252,
+      "openarm_left_right_finger / can": 102,
+      "openarm_left_hand / can": 4,
+      "openarm_left_left_finger / can": 72,
+      "openarm_left_right_finger / openarm_right_right_finger": 21,
+      "openarm_body_link0 / openarm_left_link5": 175,
+      "openarm_body_link0 / openarm_left_link6": 172,
+      "openarm_body_link0 / openarm_left_link7": 163
+    },
+    "phases": {
+      "approach": {
+        "steps": 162,
+        "collision_steps": 0,
+        "max": {
+          "left_tcp_mm": 2.105441819081164,
+          "right_tcp_mm": 3.5707861494606163,
+          "left_tcp_deg": 0.3096445406543484,
+          "right_tcp_deg": 14.633109803260876,
+          "left_joint5_step_deg": 2.482286214828491,
+          "right_joint5_step_deg": 11.733567237854004
+        }
+      },
+      "right_transport": {
+        "steps": 246,
+        "collision_steps": 4,
+        "max": {
+          "left_tcp_mm": 3.2394217433433883,
+          "right_tcp_mm": 4.184784802775788,
+          "left_tcp_deg": 19.837108819220806,
+          "right_tcp_deg": 17.035169410855787,
+          "left_joint5_step_deg": 4.273840427398682,
+          "right_joint5_step_deg": 44.075923919677734
+        }
+      },
+      "handover": {
+        "steps": 6,
+        "collision_steps": 0,
+        "max": {
+          "left_tcp_mm": 3.216865749203481,
+          "right_tcp_mm": 0.3037224912073106,
+          "left_tcp_deg": 19.697818376522687,
+          "right_tcp_deg": 1.5809055265479222,
+          "left_joint5_step_deg": 0.0,
+          "right_joint5_step_deg": 0.46416980028152466
+        }
+      },
+      "left_transport_right_retreat": {
+        "steps": 66,
+        "collision_steps": 21,
+        "max": {
+          "left_tcp_mm": 2.999758083794259,
+          "right_tcp_mm": 1.5457102792517434,
+          "left_tcp_deg": 18.411695627209067,
+          "right_tcp_deg": 9.09494522721168,
+          "left_joint5_step_deg": 0.0,
+          "right_joint5_step_deg": 0.0858955979347229
+        }
+      },
+      "retreat": {
+        "steps": 206,
+        "collision_steps": 175,
+        "max": {
+          "left_tcp_mm": 4.420696270235529,
+          "right_tcp_mm": 1.5499885930387438,
+          "left_tcp_deg": 18.366399305294664,
+          "right_tcp_deg": 9.124407196102888,
+          "left_joint5_step_deg": 0.0,
+          "right_joint5_step_deg": 0.0004904929082840681
+        }
+      }
+    }
+  }
+}

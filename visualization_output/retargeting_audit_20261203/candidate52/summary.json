@@ -1,0 +1,97 @@
+{
+  "grasp_052": {
+    "steps": 686,
+    "identical": {
+      "objects": true,
+      "closed": true,
+      "count": true
+    },
+    "fk_max_mm": 1.0693199606287291,
+    "ids": [
+      52,
+      5
+    ],
+    "screen_score": 0.6446136832237244,
+    "replay_pass": true,
+    "max": {
+      "left_tcp_mm": 2.105441819081164,
+      "right_tcp_mm": 4.184784802775788,
+      "left_tcp_deg": 0.3096445406543484,
+      "right_tcp_deg": 17.035169410855787,
+      "left_joint5_step_deg": 2.482286214828491,
+      "right_joint5_step_deg": 44.075923919677734
+    },
+    "collision_steps": 0,
+    "category_frames": {
+      "finger_can": 323
+    },
+    "pair_counts": {
+      "openarm_right_right_finger / can": 257,
+      "openarm_right_left_finger / can": 252,
+      "openarm_left_left_finger / can": 91,
+      "openarm_left_right_finger / can": 72
+    },
+    "phases": {
+      "approach": {
+        "steps": 162,
+        "collision_steps": 0,
+        "max": {
+          "left_tcp_mm": 2.105441819081164,
+          "right_tcp_mm": 3.5707861494606163,
+          "left_tcp_deg": 0.3096445406543484,
+          "right_tcp_deg": 14.633109803260876,
+          "left_joint5_step_deg": 2.482286214828491,
+          "right_joint5_step_deg": 11.733567237854004
+        }
+      },
+      "right_transport": {
+        "steps": 246,
+        "collision_steps": 0,
+        "max": {
+          "left_tcp_mm": 0.001913088655515007,
+          "right_tcp_mm": 4.184784802775788,
+          "left_tcp_deg": 0.011402007696617686,
+          "right_tcp_deg": 17.035169410855787,
+          "left_joint5_step_deg": 1.8649283647537231,
+          "right_joint5_step_deg": 44.075923919677734
+        }
+      },
+      "handover": {
+        "steps": 6,
+        "collision_steps": 0,
+        "max": {
+          "left_tcp_mm": 0.0004941229132676781,
+          "right_tcp_mm": 0.30368307136174294,
+          "left_tcp_deg": 0.0007963876115681367,
+          "right_tcp_deg": 1.5809077397603328,
+          "left_joint5_step_deg": 0.3842971622943878,
+          "right_joint5_step_deg": 0.017070775851607323
+        }
+      },
+      "left_transport_right_retreat": {
+        "steps": 66,
+        "collision_steps": 0,
+        "max": {
+          "left_tcp_mm": 0.001772699389222765,
+          "right_tcp_mm": 1.5449455237278007,
+          "left_tcp_deg": 0.0026714008566205033,
+          "right_tcp_deg": 9.095124507714317,
+          "left_joint5_step_deg": 0.44486215710639954,
+          "right_joint5_step_deg": 0.08588962256908417
+        }
+      },
+      "retreat": {
+        "steps": 206,
+        "collision_steps": 0,
+        "max": {
+          "left_tcp_mm": 0.006672292727364892,
+          "right_tcp_mm": 1.5499731618897854,
+          "left_tcp_deg": 0.007773581217868551,
+          "right_tcp_deg": 9.12441337961748,
+          "left_joint5_step_deg": 0.20682238042354584,
+          "right_joint5_step_deg": 0.0005673325504176319
+        }
+      }
+    }
+  }
+}

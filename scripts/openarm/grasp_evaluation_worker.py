@@ -15,9 +15,10 @@ def main():
     root = Path(output)
     ids = [int(value) for value in ids]
     config = json.loads((root / "config.json").read_text())
-    pool = json.loads((root / "pool.json").read_text())
-    candidates = pool["hands"]["left"]["grasp_candidates"]
-    indices = {g["source_candidate"]: i for i, g in enumerate(candidates)}
+    if stage == "screen":
+        pool = json.loads((root / "pool.json").read_text())
+        candidates = pool["hands"]["left"]["grasp_candidates"]
+        indices = {g["source_candidate"]: i for i, g in enumerate(candidates)}
     folder = root / str(ids[0])
     metadata = root / "pool.json" if stage == "screen" else folder / "handoff.json"
     sys.argv = [
@@ -44,9 +45,35 @@ def main():
         "--no-save",
         "--headless",
     ]
+    diagnostic = stage == "diagnostic-only"
+    if diagnostic:
+        if len(ids) != 1 or "diagnostic-only" not in root.resolve().parts:
+            raise ValueError("Diagnostic output requires a dedicated diagnostic-only directory")
+        if any((folder / name).exists() for name in ("env_0", "replay.json", "simulation_failed")):
+            raise FileExistsError("Use a fresh diagnostic output directory")
+        sys.argv.remove("--no-save")
+        sys.argv += ["--_failure-status-file", str(folder / "simulation_failed")]
+        if "saved_grasps" in config:
+            sys.argv[sys.argv.index("--grasp-source") + 1] = "saved"
+            for side in ("left", "right"):
+                path, index = config["saved_grasps"][side]
+                sys.argv += [f"--{side}-grasp", path, str(index)]
 
     def instrument(base):
         class MeasuredReplay(base):
+            preview_rejected_screen = diagnostic and config.get("preview_rejected_screen", False)
+
+            def _load_grasp_data(self):
+                super()._load_grasp_data()
+                if diagnostic and "yaw_reference_index" in config:
+                    index = config["yaw_reference_index"]
+                    self.grasp_data[0] = [self.grasp_data[0][index]]
+
+            def _create_controller(self):
+                controller = super()._create_controller()
+                controller.bound_warm_start = diagnostic
+                return controller
+
             def _screen_video_grasps(self):
                 valid = self.valid_grasp_indices["left"]
                 for candidate_id in ids:
@@ -92,6 +119,22 @@ def main():
                 poses = self.robot.data.body_state_w[0, :, :7].clone()
                 poses[:, :3] -= self.scene.env_origins[0]
                 self.link_trace.append(poses.cpu().numpy())
+                if diagnostic:
+                    started = perf_counter()
+                    self.sim.render()
+                    self.isaac_viewport_camera.update(0, force_recompute=True)
+                    self.render_wrapped_impl()
+                    self.render_seconds = getattr(self, "render_seconds", 0) + perf_counter() - started
+                    super()._log_data(count)
+
+            def _update_rendering(self, sim_start_time):
+                # The native path sets the saved camera extrinsic before the first capture.
+                if not diagnostic or not getattr(self, "link_trace", None):
+                    super()._update_rendering(sim_start_time)
+
+            def _log_data(self, count):
+                if not diagnostic:
+                    super()._log_data(count)
 
             def _finish_episode(self):
                 if getattr(self, "link_trace", None):
@@ -108,7 +151,21 @@ def main():
                         replay_pass=bool(self.success_envs[0]),
                         seconds=perf_counter() - self.replay_started,
                     )
+                    if diagnostic:
+                        started = perf_counter()
+                        self.data_logger.flush()
+                        result.update(
+                            classification="diagnostic-only",
+                            previewed_rejected_screen=self.previewing_rejected_screen,
+                            dt=self.sim.get_physics_dt(),
+                            capture_seconds=self.render_seconds,
+                            flush_seconds=perf_counter() - started,
+                            selected_grasps=self.selected_grasps[0],
+                            yaw_reference=self.grasp_data[0][self.grasp_idx],
+                        )
                     (folder / "replay.json").write_text(json.dumps(result))
+                if diagnostic:
+                    return
                 return super()._finish_episode()
 
         return MeasuredReplay

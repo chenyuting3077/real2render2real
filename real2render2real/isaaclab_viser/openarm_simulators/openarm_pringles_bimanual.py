@@ -239,14 +239,21 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
                 break
         self.replay_feasible = best_quality <= 1
         self.screening_errors = best_quality
+        self.previewing_rejected_screen = False
         if not np.any(self.replay_feasible):
-            raise RuntimeError("No acceptable pair of video-ranked grasps was found in this batch. "
-                               "Recorded object motion is retained; grasp/placement feasibility requires further work.")
-        if not np.all(self.replay_feasible):
+            if not getattr(self, "preview_rejected_screen", False):
+                raise RuntimeError("No acceptable pair of video-ranked grasps was found in this batch. "
+                                   "Recorded object motion is retained; grasp/placement feasibility requires further work.")
+            self.previewing_rejected_screen = True
+            print("[WARNING]: Rendering a diagnostic-only preview of a rejected grasp pair.", flush=True)
+        if not np.all(self.replay_feasible) and not self.previewing_rejected_screen:
             rejected = np.flatnonzero(~self.replay_feasible).tolist()
             print(f"[WARNING]: Holding infeasible environments {rejected} at home; "
                   "their data will be rejected, while feasible environments replay the video.", flush=True)
         self.success_envs &= torch.tensor(self.replay_feasible, device=self.robot.device)
+        if self.previewing_rejected_screen:
+            # Enable target generation for the preview after recording the rejection.
+            self.replay_feasible[:] = True
         self.selected_grasp_indices = best_indices
         self.selected_grasps = best_grasps
         self.parts_init_state["pringles"] = best_initial
@@ -292,7 +299,7 @@ class OpenArmPringlesBimanual(OpenArmPringlesPick):
                                                     rotation_rad=float(self.max_contact_errors[env, i, 1]))
                                             for i, s in enumerate(SIDES)},
                         screening_error=float(self.screening_errors[env]),
-                        passes_screening=bool(self.replay_feasible[env]),
+                        passes_screening=bool(self.screening_errors[env] <= 1),
                         passes_replay_checks=bool(self.success_envs[env].item()),
                         task_success=None, requires_trajectory_review=True,
                     )

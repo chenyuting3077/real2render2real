@@ -1,12 +1,21 @@
 diff --git a/rsrd/extras/grasp_helper.py b/rsrd/extras/grasp_helper.py
-index cd74075..740866b 100644
+index cd74075..f6fbd8a 100644
 --- a/rsrd/extras/grasp_helper.py
 +++ b/rsrd/extras/grasp_helper.py
-@@ -18,6 +18,27 @@ import time
+@@ -4,2 +4,5 @@ Articulated gaussians, visible in the 3D viser viewer.
+ 
++import json
++from xml.etree import ElementTree
++
+ import numpy as onp
+@@ -17,2 +20,3 @@ from plyfile import PlyData
+ import time
++from scipy.spatial.transform import Rotation
  from rsrd.robot.graspable_obj import GraspablePart
- from rsrd.util.common import identity_7vec
+@@ -20,2 +24,24 @@ from rsrd.util.common import identity_7vec
  
 +_DATA_DIR = Path(__file__).parent / "../../data"
++OPENARM_COLORS = {"LEFT": (55, 151, 247), "RIGHT": (246, 119, 45)}
 +
 +# Gripper presets for dev_grasp. The saved grasp pose is the TCP frame; `width` is the per-finger
 +# joint position commanded when closed, so it must be within that gripper's finger range.
@@ -28,21 +37,20 @@ index cd74075..740866b 100644
 +}
 +
  
- class GraspDevMRO:
-     """Add grasps to RSRD's rigid objects in Viser."""
-@@ -44,17 +65,19 @@ class GraspDevMRO:
-         pipeline,
-         out_path,
+@@ -46,3 +72,7 @@ class GraspDevMRO:
          scale: float = 1.0,
 -        tcp_offset: float = 0.12,
 +        tcp_offset: Optional[float] = None,
 +        gripper: Literal["yumi", "openarm"] = "yumi",
++        ik_reference: Optional[Path] = None,
++        object_initial_yaw_deg: Optional[float] = None,
++        object_initial_xyz: tuple[float, float, float] = (0.31, 0.01, 0.398),
      ):
-         self._server = server
- 
+@@ -51,8 +81,10 @@ class GraspDevMRO:
          self._scale = scale
 -        self.tcp_offset = tcp_offset
 +        self.gripper = GRIPPERS[gripper]
++        self.is_openarm = gripper == "openarm"
 +        self.tcp_offset = self.gripper["tcp_offset"] if tcp_offset is None else tcp_offset
          self.pipeline = pipeline
 -        
@@ -52,10 +60,49 @@ index cd74075..740866b 100644
 -            
 +
          self.out_path = out_path
-         self.grasp_axis_mesh_handles = []
+@@ -63,3 +95,7 @@ class GraspDevMRO:
+         self.rigid_state_handle = self._server.gui.add_dropdown('View Rigid State', [str(f.stem) for f in self.rigid_state_files])
++        if self.is_openarm:
++            self._setup_openarm_preview(object_initial_yaw_deg, object_initial_xyz)
+         self._load_rigid_state()
++        if self.is_openarm and ik_reference is not None:
++            self._setup_ik_reference(json.loads(ik_reference.read_text()))
+ 
+@@ -69,2 +105,4 @@ class GraspDevMRO:
+             self._load_rigid_state()
++            if hasattr(self, "ik_frame_selector"):
++                self._update_ik_reference()
+             
+@@ -73,6 +111,10 @@ class GraspDevMRO:
+         def _(_):
+-            self._save_grasp()
++            index = self._save_grasp()
++            if self.is_openarm:
++                self._refresh_saved_grasps()
++                self.saved_selectors[self.edit_side.value].value = str(index)
+         
+     def clear_scene(self):
+-        self.mesh_handle.remove()
++        if self.mesh_handle is not None:
++            self.mesh_handle.remove()
+         self.grasp_dev_slider_handle.remove()
+@@ -85,2 +127,5 @@ class GraspDevMRO:
          self.mesh_handles = []
-@@ -91,10 +114,10 @@ class GraspDevMRO:
++        self.grip_tcp_frame.remove()
++        if self.is_openarm:
++            self.ghost_tcp_frame.remove()
+         
+@@ -88,2 +133,3 @@ class GraspDevMRO:
+         self.group_idx = [str(f.stem) for f in self.rigid_state_files].index(self.rigid_state_handle.value)
++        self.mesh_handle = None
+         state_path = self.pipeline.state_dir / self.rigid_state_handle.value
+@@ -91,8 +137,13 @@ class GraspDevMRO:
          self._load_gaussian_ply(gaussian_ply_path)
++        if self.is_openarm:
++            self._refresh_saved_grasps(reset_selection=True)
++            if self.requested_yaw is None:
++                self.object_yaw.value = self._reference_yaw()
++            self._update_body_reference()
          
          # First try to find fixed_normals_centered obj file
 -        mesh_obj_path = list(state_path.glob("*_fixed_normals_centered.obj"))
@@ -65,29 +112,17 @@ index cd74075..740866b 100644
 -            mesh_obj_path = list(state_path.glob("*.obj"))
 +            mesh_obj_path = [p for p in state_path.glob("*.obj") if not p.name.startswith("graspable_part_mesh")]
              if not mesh_obj_path:
-                 print(f"Warning: No .obj files found in {state_path}")
-                 return
-@@ -103,7 +126,7 @@ class GraspDevMRO:
-     def _load_gaussian_ply(self, ply_path: Path):
-         splat_data = self.load_ply_file(ply_path, center=True)
+@@ -105,3 +156,3 @@ class GraspDevMRO:
              
 -        self.graspable_part = GraspablePart.from_points(splat_data["centers"], max_width=0.045)
 +        self.graspable_part = GraspablePart.from_points(splat_data["centers"], max_width=self.gripper["max_grasp_width"])
          
-         self.mesh_handles.append(
-             self._server.scene.add_mesh_trimesh(
-@@ -135,7 +158,7 @@ class GraspDevMRO:
-         @self.grasp_dev_slider_handle.on_update
-         def _(_):
+@@ -137,3 +188,3 @@ class GraspDevMRO:
              self.grip_tcp_frame.position = self.graspable_part._grasps.centers[int(self.grasp_dev_slider_handle.value)]
 -            self.grip_tcp_frame.wxyz = self.graspable_part._grasps.to_se3(along_axis='x').rotation().wxyz[int(self.grasp_dev_slider_handle.value)]
 +            self.grip_tcp_frame.wxyz = self.graspable_part._grasps.to_se3(along_axis=self.gripper["grasp_axis"]).rotation().wxyz[int(self.grasp_dev_slider_handle.value)]
              
-         # self.gs_handle = self._server.scene._add_gaussian_splats(
-         #     f"/gaussian_splat",
-@@ -147,26 +170,23 @@ class GraspDevMRO:
-     
-     def _update_grasp_dev(self):
+@@ -149,14 +200,23 @@ class GraspDevMRO:
          # Load URDF.
 -        self.gripper_urdf = load_urdf(
 -            robot_urdf_path=Path(__file__).parent
@@ -96,29 +131,214 @@ index cd74075..740866b 100644
 +        self.gripper_urdf = load_urdf(robot_urdf_path=self.gripper["urdf"])
  
          self.grip_tcp_frame = self._server.scene.add_transform_controls("/grip_tcp_frame", position=onp.array([0,0,self.tcp_offset]), scale=0.05, line_width= 4.5, disable_sliders=True, disable_axes=False, depth_test=False) #, rotation_limits=((-1000.0, 1000.0), (0.0, 0.0), (0.0, 0.0)))
-         self.grip_base_frame = self._server.scene.add_frame("/grip_tcp_frame/grip_base_frame", position=onp.array([0,0,-self.tcp_offset]), visible=True, show_axes=False)
- 
+-        self.grip_base_frame = self._server.scene.add_frame("/grip_tcp_frame/grip_base_frame", position=onp.array([0,0,-self.tcp_offset]), visible=True, show_axes=False)
+-
 -        viser_urdf = viser.extras.ViserUrdf(self._server, self.gripper_urdf, root_node_name="/grip_tcp_frame/grip_base_frame/yumi_gripper")
-+        viser_urdf = viser.extras.ViserUrdf(self._server, self.gripper_urdf, root_node_name="/grip_tcp_frame/grip_base_frame/gripper")
-         viser_urdf.update_cfg([0])
+-        viser_urdf.update_cfg([0])
 -        
 -        self.gripper_width_slider = self._server.gui.add_slider('Gripper Width', 0.0, 0.025, 0.001, 0.0)
-+
 +        self.gripper_width_slider = self._server.gui.add_slider('Gripper Width', 0.0, self.gripper["max_finger"], 0.001, 0.0)
++        if self.is_openarm:
++            side = self.edit_side.value
++            opposite = "RIGHT" if side == "LEFT" else "LEFT"
++            self.grip_label = self._server.scene.add_label(
++                "/grip_tcp_frame/label", side, position=(0, 0, -.10)
++            )
++            self.ghost_tcp_frame = self._server.scene.add_frame("/ghost_tcp", show_axes=False, visible=False)
++            self.ghost_label = self._server.scene.add_label(
++                "/ghost_tcp/label", f"{opposite} (saved)", position=(0, 0, -.10)
++            )
++            self.ghost_base_frame, self.ghost_model = self._attach_gripper(
++                self.ghost_tcp_frame.name, (*OPENARM_COLORS[opposite], .35)
++            )
++        self.grip_base_frame, self.grip_model = self._attach_gripper(
++            self.grip_tcp_frame.name, OPENARM_COLORS[self.edit_side.value] if self.is_openarm else None
++        )
++        self.grip_model.update_cfg([0.0])
  
-         @self.gripper_width_slider.on_update
+@@ -164,7 +224,151 @@ class GraspDevMRO:
          def _(_):
-             viser_urdf.update_cfg([float(self.gripper_width_slider.value)])
+-            viser_urdf.update_cfg([float(self.gripper_width_slider.value)])
 -            
++            self.grip_model.update_cfg([float(self.gripper_width_slider.value)])
 +
          self.grip_tcp_frame.position = self.graspable_part._grasps.centers[int(self.grasp_dev_slider_handle.value)]
 -        self.grip_tcp_frame.wxyz = self.graspable_part._grasps.to_se3(along_axis='x').rotation().wxyz[int(self.grasp_dev_slider_handle.value)]
 -        
 +        self.grip_tcp_frame.wxyz = self.graspable_part._grasps.to_se3(along_axis=self.gripper["grasp_axis"]).rotation().wxyz[int(self.grasp_dev_slider_handle.value)]
 +
++    def _attach_gripper(self, tcp_name, color):
++        mount = self._server.scene.add_frame(
++            f"{tcp_name}/grip_base_frame", show_axes=False, position=(0, 0, -self.tcp_offset)
++        )
++        model = viser.extras.ViserUrdf(
++            self._server, self.gripper_urdf, root_node_name=f"{mount.name}/gripper",
++            mesh_color_override=color,
++        )
++        return mount, model
++
++    @property
++    def _saved_grasp_file(self):
++        return self.rigid_state_files[self.group_idx].with_suffix("") / "grasps.txt"
++
++    def _setup_openarm_preview(self, yaw_deg, xyz):
++        self.requested_yaw = yaw_deg
++        self.object_initial_xyz = onp.asarray(xyz)
++        self.saved_grasps = []
++        gui, scene = self._server.gui, self._server.scene
++        self.edit_side = gui.add_dropdown("Editing hand", ("LEFT", "RIGHT"))
++        self.saved_selectors = {
++            side: gui.add_dropdown(f"Saved {side} grasp", ("Off",))
++            for side in OPENARM_COLORS
++        }
++        self.object_yaw = gui.add_number("Applied object yaw (deg)", yaw_deg if yaw_deg is not None else 0.0)
++        self.body_reference = scene.add_frame("/openarm_reference", show_axes=False)
++        robot = ElementTree.parse(_DATA_DIR / "openarm_description/openarm_bimanual.urdf")
++        shoulders = {}
++        for side, color in OPENARM_COLORS.items():
++            joint = robot.find(f".//joint[@name='openarm_{side.lower()}_openarm_body_link0_joint']/origin")
++            shoulders[side] = onp.fromstring(joint.attrib["xyz"], sep=" ")
++            scene.add_icosphere(f"/openarm_reference/{side}", radius=.012,
++                                position=shoulders[side], color=color)
++            scene.add_label(f"/openarm_reference/{side}/label", f"{side} SHOULDER", position=(0, 0, .02))
++        center = (shoulders["LEFT"] + shoulders["RIGHT"]) / 2
++        tip = center + (.16, 0, 0)
++        scene.add_line_segments(
++            "/openarm_reference/heading",
++            points=onp.asarray([[shoulders["LEFT"], shoulders["RIGHT"]], [center, tip],
++                                [tip, tip + (-.035, .02, 0)], [tip, tip + (-.035, -.02, 0)]]),
++            colors=(130, 155, 173), line_width=3.0,
++        )
++        scene.add_label("/openarm_reference/forward", "OPENARM +X", position=tip)
++        self.edit_side.on_update(lambda _: self._color_grippers())
++        for selector in self.saved_selectors.values():
++            selector.on_update(lambda _: self._update_ghost())
++        self.object_yaw.on_update(lambda _: self._update_body_reference())
++        self._update_body_reference()
++
++    def _refresh_saved_grasps(self, reset_selection=False):
++        try:
++            self.saved_grasps = json.loads(self._saved_grasp_file.read_text())
++        except (FileNotFoundError, json.JSONDecodeError):
++            self.saved_grasps = []
++        options = ("Off", *(str(i) for i in range(len(self.saved_grasps))))
++        for selector in self.saved_selectors.values():
++            if reset_selection:
++                selector.value = "Off"
++            selector.options = options
++        self._update_ghost()
++
++    def _reference_yaw(self):
++        if not self.saved_grasps:
++            return 0.0
++        # OpenArm's fixed single-object replay uses grasp 0 to set its world heading.
++        quat = onp.asarray(self.saved_grasps[0]["orientation"])
++        approach = Rotation.from_quat(quat[[1, 2, 3, 0]]).as_matrix()[:, 2]
++        return float(onp.rad2deg(-.70 - onp.arctan2(approach[1], approach[0])))
++
++    def _update_body_reference(self):
++        # The mesh and both grasps stay object-local. Transform world shoulder
++        # markers by the inverse of the yaw-only initial object pose.
++        inverse = Rotation.from_euler("z", -self.object_yaw.value, degrees=True)
++        self.body_reference.position = inverse.apply(-self.object_initial_xyz)
++        self.body_reference.wxyz = inverse.as_quat()[[3, 0, 1, 2]]
++
++    def _color_grippers(self):
++        side = self.edit_side.value
++        opposite = "RIGHT" if side == "LEFT" else "LEFT"
++        self.grip_base_frame.remove()
++        self.ghost_base_frame.remove()
++        self.grip_base_frame, self.grip_model = self._attach_gripper(self.grip_tcp_frame.name, OPENARM_COLORS[side])
++        self.grip_model.update_cfg([float(self.gripper_width_slider.value)])
++        self.ghost_base_frame, self.ghost_model = self._attach_gripper(
++            self.ghost_tcp_frame.name, (*OPENARM_COLORS[opposite], .35)
++        )
++        self.grip_label.text = side
++        self.ghost_label.text = f"{opposite} (saved)"
++        self._update_ghost()
++
++    def _update_ghost(self):
++        opposite = "RIGHT" if self.edit_side.value == "LEFT" else "LEFT"
++        index = self.saved_selectors[opposite].value
++        self.ghost_tcp_frame.visible = index != "Off" and int(index) < len(self.saved_grasps)
++        if self.ghost_tcp_frame.visible:
++            grasp = self.saved_grasps[int(index)]
++            self.ghost_tcp_frame.position = grasp["position"]
++            self.ghost_tcp_frame.wxyz = grasp["orientation"]
++            self.ghost_model.update_cfg([float(grasp["width"])])
++
++    def _setup_ik_reference(self, reference):
++        """Display object-local reference transforms without editing or saving them."""
++        self.ik_reference = reference
++        recorded_targets = "initial_sim_step" in reference
++        frame_key = "sim_step" if recorded_targets else "track_step"
++        self.ik_step_label = "sim step" if recorded_targets else "track step"
++        self.ik_reference_frames = {str(frame[frame_key]): frame for frame in reference["frames"]}
++        self.ik_frame_selector = self._server.gui.add_dropdown(
++            f"Left IK reference ({self.ik_step_label})", ("Off", *self.ik_reference_frames),
++            initial_value=str(reference[f"initial_{frame_key}"]),
++        )
++        scene = self._server.scene
++        self.ik_ghosts = {}
++        for name, color, label_y in (
++            ("original", (*OPENARM_COLORS["LEFT"], .4), -.035),
++            ("actual", (35, 210, 150, .50), .035),
++        ):
++            path = f"/left_ik_reference/{name}"
++            frame = scene.add_frame(path, show_axes=False)
++            _, model = self._attach_gripper(path, color)
++            label = scene.add_label(f"{path}/label", "", position=(0, label_y, -.09))
++            self.ik_ghosts[name] = (frame, model, label)
++        self.ik_frame_selector.on_update(lambda _: self._update_ik_reference())
++        self._update_ik_reference()
++
++    def _update_ik_reference(self):
++        step = self.ik_frame_selector.value
++        visible = step != "Off" and self.rigid_state_handle.value == self.ik_reference["rigid_state"]
++        for frame, _, _ in self.ik_ghosts.values():
++            frame.visible = visible
++        if not visible:
++            return
++        sample = self.ik_reference_frames[step]
++        target, title = ((sample["target"], f"LEFT TARGET ({self.ik_step_label} {step})")
++                         if "target" in sample else (self.ik_reference["original"], "LEFT ORIGINAL (saved)"))
++        poses = {"original": (target, title),
++                 "actual": (sample, f"LEFT IK ACTUAL ({self.ik_step_label} {step})")}
++        for name, (pose, text) in poses.items():
++            frame, model, label = self.ik_ghosts[name]
++            frame.position = pose["position"]
++            frame.wxyz = pose["orientation"]
++            model.update_cfg([float(pose["width"])])
++            label.text = text
++
      def _load_mesh(self, mesh_path: Path):
-         mesh = trimesh.load_mesh(mesh_path)
-         # Save fixed mesh to file with name _fixed.obj
+@@ -191,5 +395,3 @@ class GraspDevMRO:
+         }
+-        grasp_file = self.rigid_state_files[self.group_idx].parent / self.rigid_state_files[self.group_idx].stem  / 'grasps.txt'
+-
+-        import json
++        grasp_file = self._saved_grasp_file
+ 
+@@ -204,3 +406,3 @@ class GraspDevMRO:
+             is_duplicate = False
+-            for existing_grasp in existing_grasps:
++            for index, existing_grasp in enumerate(existing_grasps):
+                 if (onp.allclose(existing_grasp['position'], grasp_data['position']) and
+@@ -216,4 +418,6 @@ class GraspDevMRO:
+                 print(f"Grasp saved to {grasp_file}")
++                return len(existing_grasps) - 1
+             else:
+                 print("Grasp already exists, skipping save")
++                return index
+         else:
+@@ -222,2 +426,3 @@ class GraspDevMRO:
+             print(f"Created new grasp file at {grasp_file}")
++            return 0
+     
+@@ -529,2 +734 @@ class GraspDevArticulated:
+             self.init_p2o[i, 4:] = gp_centroid - self.pipeline.model.gauss_params["means"].detach().clone().mean(dim=0)
+-        
+\ No newline at end of file
 diff --git a/rsrd/robot/graspable_obj.py b/rsrd/robot/graspable_obj.py
 index c836bd6..ec45192 100644
 --- a/rsrd/robot/graspable_obj.py
@@ -133,24 +353,22 @@ index c836bd6..ec45192 100644
          # Correct normals are important for grasp sampling!
          try:
 diff --git a/scripts/dev_grasp.py b/scripts/dev_grasp.py
-index 73768a9..595ee36 100644
+index 73768a9..fe8b901 100644
 --- a/scripts/dev_grasp.py
 +++ b/scripts/dev_grasp.py
-@@ -58,7 +58,9 @@ from PIL import Image
- 
- def main(
+@@ -60,3 +60,8 @@ def main(
      dig_config: Path, 
 +    gripper: Literal["yumi", "openarm"] = "yumi",
++    ik_reference: Optional[Path] = None,
++    object_initial_yaw_deg: Optional[float] = None,
++    object_initial_xyz: tuple[float, float, float] = (0.31, 0.01, 0.398),
      ):
 +    """Place grasps on RSRD's rigid objects. `gripper` picks the hand shown and the width range."""
      
-     assert dig_config is not None, "Must provide a dig config path."
-     server = viser.ViserServer()
-@@ -77,6 +79,7 @@ def main(
-             pipeline,
-             ns_output_path,
+@@ -79,2 +84,6 @@ def main(
              1/dataset_scale,
 +            gripper=gripper,
++            ik_reference=ik_reference,
++            object_initial_yaw_deg=object_initial_yaw_deg,
++            object_initial_xyz=object_initial_xyz,
              )
-     elif pipeline.object_mode == ObjectMode.ARTICULATED:
-         GraspDevArticulated(

@@ -44,6 +44,7 @@ class JaxMPBatchedController:
         limit_weight: float = 100.0,
         setup_viser: bool = False,
         device: Literal["cpu", "gpu"] = "gpu",
+        bound_warm_start: bool = False,
         ):
         jax.config.update("jax_platform_name", device)
         
@@ -54,6 +55,7 @@ class JaxMPBatchedController:
         self.urdf = load_urdf(None, urdf_path)
         self.kin = JaxKinTree.from_urdf(self.urdf)
         self.num_ees = num_ees
+        self.bound_warm_start = bound_warm_start
         
         
         if home_pose is None:
@@ -338,6 +340,11 @@ class JaxMPBatchedController:
                 self.initial_poses = jnp.tile(self.rest_pose[None, :], (self.num_envs, 1))
             joint_vel_weight = 0.0
             
+        if self.bound_warm_start:
+            self.initial_poses = jnp.clip(
+                self.initial_poses, self.kin.limits_lower, self.kin.limits_upper
+            )
+
         start_time = time.time()
         self.base_pose, self.joints_all = solve_ik_batched(
             self.kin,

@@ -38,3 +38,41 @@ data/corl_data
 
 visualization_output/*
 test/*
+
+# Local source captures, reconstructions, and experiment exports.
+/outputs/
+/outputs_fullflow_test/
+/output_data/
+/demonstrations/
+/dig/
+/garfield/
+/pringles/
+/PringlesHandover_10fps.mp4
+/pringles_dataset.tar.gz
+/pringles_r2r2r_backup.tar.gz
+/cache_info.json
+/track_init.json
+*.parquet
+*.mp4
+
+# Downloaded and generated scene assets. The tracked OpenArm URDF and
+# collision meshes are part of the source tree.
+/data/assets/
+/data/franka_description/
+/data/pringles/
+/data/yumi/
+/data/yumi_compliant_gripper/
+/data/yumi_description/
+/data/ZED2.stl
+/data/openarm_description/openarm_hand.urdf
+/data/openarm_description/meshes/body_link0.stl
+/data/openarm_description/meshes/link[0-7].stl
+
+# Workstation configuration and research notes.
+/.agents/
+/.aws/
+/.codex/
+/.env
+/.env.*
+!/.env.example
+/GEMINI_lab.md

@@ -114,7 +114,7 @@ def run(recording, output):
     interesting = [14, 79, 176, 422, 470, 494, 632, int(counts[-1])]
     measured = dict(
         convention="positive clearance above pad top; original track unchanged",
-        selected_step_bottom_gap_mm={i: float(support[support[:, 0] == i, 1][0]) for i in interesting},
+        selected_step_bottom_gap_mm={i: float(support[support[:, 0] == i, 1][0]) for i in interesting if counts[0] <= i <= counts[-1]},
         min_gap_mm=float(support[:, 1].min()), min_gap_step=float(support[support[:, 1].argmin(), 0]),
     )
     output.write_text(json.dumps(dict(samples=len(samples), geometry_comparison=dict(discrepancy),

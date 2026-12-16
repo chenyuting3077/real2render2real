@@ -12,6 +12,8 @@ import h5py
 import numpy as np
 import pandas as pd
 
+from camera_calibration import CAMERA_ROLES, WRIST_PARENTS, validate_camera_calibration
+
 
 def export(recording, output, validation=None):
     started = perf_counter()
@@ -58,6 +60,25 @@ def export(recording, output, validation=None):
     cameras = sorted(p for p in episode.iterdir() if (p / "rgb").is_dir())
     if not cameras:
         raise ValueError("No RGB observations")
+    rig = meta.get("camera_rig")
+    camera_names = {camera.name for camera in cameras}
+    if training and rig is None and camera_names.intersection(WRIST_PARENTS):
+        raise ValueError("A wrist-camera training export requires capture calibration provenance")
+    if rig is not None:
+        validate_camera_calibration(rig)
+        if not training or camera_names != set(CAMERA_ROLES):
+            raise ValueError("Three-camera capture requires measured validation and all three RGB roles")
+        camera_ticks = (recording / "camera_ticks.npz").read_bytes()
+        with np.load(recording / "camera_ticks.npz") as ticks:
+            frames = ticks["sensor_frame"]
+            if (ticks["roles"].tolist() != list(CAMERA_ROLES)
+                    or not np.array_equal(ticks["sim_step"], steps)
+                    or frames.shape != (len(steps), len(CAMERA_ROLES))
+                    or not np.all(np.diff(frames, axis=0) == 1)):
+                raise ValueError("Camera ticks differ from the measured trajectory")
+    camera_smoke = rig is not None and rig["status"] == "nominal_uncalibrated"
+    if rig is not None and not camera_smoke and not rig.get("calibration_sha256"):
+        raise ValueError("Calibrated capture must identify its calibration file")
     expected = [f"{i:04d}.jpg" for i in range(len(joints))]
     for camera in cameras:
         if sorted(p.name for p in (camera / "rgb").glob("*.jpg")) != expected:
@@ -89,7 +110,8 @@ def export(recording, output, validation=None):
         if int(stream["nb_read_frames"]) != length or Fraction(stream["avg_frame_rate"]) != Fraction(fps):
             raise ValueError(f"Video timestamp or frame count mismatch for {camera.name}")
     manifest = dict(
-        classification="training" if training else "diagnostic-only", training_eligible=training,
+        classification="camera-smoke" if camera_smoke else ("training" if training else "diagnostic-only"),
+        training_eligible=training and not camera_smoke,
         format="single episode Parquet + per-camera MP4", episode_index=0,
         observations=len(joints), transitions=length, dt=dt,
         source_steps=[int(steps[0]), int(steps[-1])],
@@ -98,6 +120,9 @@ def export(recording, output, validation=None):
         action_definition="next observed joint position delta (rad) and absolute next finger position (m)",
         export_seconds=perf_counter() - started,
     )
+    if rig is not None:
+        (output / "camera_ticks.npz").write_bytes(camera_ticks)
+        manifest.update(camera_rig=rig, camera_ticks_sha256=sha256(camera_ticks).hexdigest())
     if training:
         manifest["validation"] = report
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2))

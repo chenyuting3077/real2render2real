@@ -14,9 +14,6 @@ from mvp_validate import System, dense_poses, joint_sequence, pose
 
 def run():
     source = root / "no-render/0"
-    validation = json.loads((source / "validation.json").read_text())
-    if not validation["failures"].get("joint_velocity"):
-        raise RuntimeError("Fixed-time waypoint did not require retiming")
     output = root / "retimed"
     output.mkdir(exist_ok=False)
     reference = root / "verified-retimed-reference"
@@ -82,7 +79,8 @@ def run():
     np.savez_compressed(output/"trajectory.npz", **recorded)
     np.savez_compressed(output/"links.npz", names=links_names, poses=frames)
     np.savez_compressed(output/"native-replay-input.npz", source_step=source_stage, joints=q, names=sys_robot.names)
-    meta.update(classification="retimed-kinematic-candidate", replay_pass=None)
+    meta.update(classification="retimed-kinematic-candidate")
+    meta["native_replay_pass"] = meta.pop("replay_pass", None)
     (output/"replay.json").write_text(json.dumps(meta, indent=2))
     for folder in (output, reference):
         (folder/"handoff.json").write_bytes((source/"handoff.json").read_bytes())

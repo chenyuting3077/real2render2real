@@ -69,7 +69,7 @@ lo, hi = 0, 0
 if baseline_gap < guard:
     hi = guard
     while hi < source["width"] and worst_after(hi) < guard:
-        hi *= 2
+        hi = min(2 * hi, source["width"])
     if worst_after(hi) < guard:
         raise ValueError("No axial correction within one finger's span")
     for _ in range(18):
@@ -89,7 +89,7 @@ report = dict(
                  final_lift_mm=float(lift[-1]*1000), unchanged_air_steps=int(np.sum(lift==0)),
                  original_worst_gap_mm=float(gap.min()*1000),
                  corrected_worst_gap_mm=float((gap+np.interp(steps,counts,lift)).min()*1000)),
-    worst_held_pad_before_mm=min(row["gap_mm"] for row in measure),
+    worst_held_pad_before_mm=min((row["gap_mm"] for row in measure), default=None),
     worst_held_pad_after_support_only_mm=baseline_gap*1000,
     right_axial_grasp_shift_mm=hi*1000, worst_held_pad_after_shift_mm=worst_after(hi)*1000,
     original_pad_contact_samples=measure,

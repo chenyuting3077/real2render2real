@@ -24,10 +24,13 @@ def main():
     parser.add_argument("--appearance-seed", type=int)
     cameras = parser.add_mutually_exclusive_group()
     cameras.add_argument("--wrist-calibration", type=Path)
+    cameras.add_argument("--image-validated-wrist-calibration", type=Path)
     cameras.add_argument("--nominal-wrist-cameras", action="store_true")
     args = parser.parse_args()
     rig = (load_camera_calibration(args.wrist_calibration)
            if args.wrist_calibration or args.nominal_wrist_cameras else None)
+    if args.image_validated_wrist_calibration:
+        rig = load_camera_calibration(args.image_validated_wrist_calibration, image_validated=True)
     source = root / "retimed"
     validation = json.loads((source / "validation.json").read_text())
     if validation["status"] != "kinematic_checks_passed" or validation["failures"]:

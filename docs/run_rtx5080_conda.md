@@ -1,15 +1,15 @@
-# 執行（RTX 5080 + conda）
+# Running the pipeline (RTX 5080 + conda)
 
-> ⚠️ 警告：以下流程目前只確認「能跑完」，各步驟的結果正確性（切割、追蹤、grasp、`part_deltas` 區段、產生的資料內容）都還沒逐項驗證。
+> ⚠️ The workflow has been run to completion. The correctness of individual results still needs verification, including segmentation, tracking, grasps, the `part_deltas` segment, and generated data.
 
-安裝見 [install_rtx5080_conda.md](install_rtx5080_conda.md)。每一步都佔大部分 GPU 記憶體，一次只跑一個。
+See the [installation guide](install_rtx5080_conda.md). Each step uses most of the GPU memory, so run one step at a time.
 
 ```bash
 conda activate r2r2r
 export PYTHONNOUSERSITE=1 OMNI_KIT_ACCEPT_EULA=YES
 ```
 
-## 完整流程（cardboard_box）
+## Full workflow (`cardboard_box`)
 
 ```bash
 S=data/corl_data/jy_scans/cardboard_box
@@ -40,13 +40,13 @@ python dependencies/IsaacLab/scripts/tools/convert_mesh.py <state_dir>/<mesh>_fi
 python scripts/run.py
 ```
 
-- **`ns-viewer`：** 切出物體後存成 `state_rigid_<ts>.pt`。
-- **`PYTHONNOUSERSITE=1`：** 一定要設（可用 `conda env config vars set PYTHONNOUSERSITE=1 -n r2r2r` 永久設定）。沒設的話會用到 `~/.local` 裡的舊套件（例如 cupy 14 需要 numpy 2，`import cuml` 直接失敗）。
-- **`state_rigid_*.pt`：** DiG 會把 `outputs/<物體>/` 底下**所有** `state_rigid_*.pt` 都當成獨立剛體載入。同一物體在 viewer 存了兩次，tracker 就會追兩個重疊的物體，各自漂移造成重影。只留要用的那份，其他的移到子資料夾。
-- **`run_tracker.py`：** 寫出 `keyframes.txt` 後就可以停掉。改了物體切割後，要先清掉輸出目錄裡的 `track_init.json`，否則會沿用舊的初始位姿。追蹤時不要開 nerfstudio viewer（7007），開著會多佔 GPU 記憶體，轉動視角也會讓渲染執行緒丟出 `IOChangeException`。
-- **`dev_grasp`：** 在紙箱兩側各存一筆 grasp，第 0 筆給左手、第 1 筆給右手。
-- **`run.py`：** 改用 `YumiCardboardPickupCfg` 和 `CardboardLift`；`yumi_cardboard_lift.py:133` 的 DiG 路徑和 scene cfg 的 `usd_path` 改成自己的。瀏覽器連上 `http://<host>:8080` 才會開始。
-- **OpenArm 抓姿預覽：** 用 `--gripper openarm` 啟動。用 **Editing hand** 切換要調整的手，仍用原 gizmo 和 **Save Grasp**。按儲存後，該手的 **Saved LEFT/RIGHT grasp** 會選到寫入的 JSON 索引。要查看已存在的抓姿，可直接在該手的下拉選單選索引；`Off` 可關閉。畫面只顯示對側的半透明參考。左手藍色，右手橘色。
-- **OpenArm 方位參考：** **Applied object yaw (deg)** 是模擬施加在罐子上的世界 Z 軸角度。對照 62° sweep 擺位時，可在介面輸入 `62`，或啟動時加 `--object-initial-yaw-deg 62`。肩部標記預設採用這次 handoff 的物體初始 XYZ `(0.31, 0.01, 0.398)` m，也可用 `--object-initial-xyz X Y Z` 指定其他擺位。這些選項只影響 viewer 的機身參考標記。
-- **左手 IK 姿態對照：** 在現有 OpenArm viewer 指令加上 `--ik-reference output_data/openarm_mvp_20261209/manual-handoff/left-tcp-audit/left-ik-reference.json`。藍色是原始左手抓姿，綠色是所選影格的 IK actual TCP，兩者均在物體座標下，只供參考。用 **Left IK reference (track step)** 選擇影格，或選 `Off` 關閉。原本的 **Save Grasp** 仍只存可編輯 gizmo 的位姿。
-- **完整回放的逐幀 TCP 對照：** 把 `--ik-reference` 指向回放診斷的 `left-target-actual-ghosts.json`。藍色為該步的 target TCP，綠色為同一步的 actual TCP。在 **Left IK reference (sim step)** 選擇模擬步數，兩者會更新到同一物體局部座標。
+- In `ns-viewer`, segment the object and save it as `state_rigid_<ts>.pt`.
+- Set `PYTHONNOUSERSITE=1`. To persist it, run `conda env config vars set PYTHONNOUSERSITE=1 -n r2r2r`. Otherwise, older packages from `~/.local` can be loaded. For example, CuPy 14 requires NumPy 2, and `import cuml` fails with an incompatible version.
+- DiG treats every `state_rigid_*.pt` file in `outputs/<object>/` as a separate rigid body. Saving the same object twice makes the tracker follow two overlapping bodies that can drift apart and produce ghosting. Keep the intended file in place and move the others into a subdirectory.
+- Stop `run_tracker.py` after it writes `keyframes.txt`. If you change object segmentation, remove `track_init.json` from the output directory before tracking so it recomputes the initial pose. Close the Nerfstudio viewer (port 7007) to free GPU memory and prevent view changes from triggering `IOChangeException` in the rendering thread.
+- In `dev_grasp`, save one grasp on each side of the cardboard box. Grasp 0 is for the left hand and grasp 1 is for the right hand.
+- Configure `run.py` to use `YumiCardboardPickupCfg` and `CardboardLift`. Set your DiG path at `yumi_cardboard_lift.py:133` and your `usd_path` in the scene config. The run starts when a browser connects to `http://<host>:8080`.
+- For the OpenArm grasp preview, launch with `--gripper openarm`. Select the hand in **Editing hand**, then use the existing gizmo and **Save Grasp**. Saving selects the written JSON index in that hand's **Saved LEFT/RIGHT grasp** menu. Select any existing index in the corresponding menu to preview it, or select `Off` to hide it. The viewer shows only the opposite hand's translucent reference. Blue denotes the left hand and orange denotes the right.
+- **Applied object yaw (deg)** is the rotation Isaac applies to the can about the world Z axis. To inspect the 62° sweep placement, enter `62` in the UI or pass `--object-initial-yaw-deg 62` at launch. The shoulder markers default to the handoff's initial object XYZ of `(0.31, 0.01, 0.398)` m. Use `--object-initial-xyz X Y Z` for a different placement. These options affect only the viewer's robot body reference markers.
+- To compare left-hand IK poses, append `--ik-reference output_data/openarm_mvp_20261209/manual-handoff/left-tcp-audit/left-ik-reference.json` to the OpenArm viewer command. Blue is the original left-hand grasp and green is the actual IK TCP at the selected frame. Both are displayed in object coordinates for reference. Select a frame in **Left IK reference (track step)** or select `Off` to hide it. **Save Grasp** still saves only the editable gizmo pose.
+- To compare TCP poses frame by frame over a full replay, pass the diagnostic `left-target-actual-ghosts.json` to `--ik-reference`. Blue shows the target TCP and green shows the actual TCP for the same step. Select the step in **Left IK reference (sim step)** to update both poses in the same object-local frame.

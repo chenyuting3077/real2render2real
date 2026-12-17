@@ -8,10 +8,13 @@ WRIST_PARENTS = {"wrist_cam": "openarm_left_link7", "right_wrist_cam": "openarm_
 CAMERA_ROLES = ("body_cam", *WRIST_PARENTS)
 IMAGE_SIZE = (640, 480)
 VALIDATION_LIMITS = {"held_out_rms_px": 2.0, "method_translation_mm": 5.0, "method_rotation_deg": 0.5}
+IMAGE_VALIDATED = "image-validated"
 
 
-def load_camera_calibration(path=None):
+def load_camera_calibration(path=None, *, image_validated=False):
     if path is None:
+        if image_validated:
+            raise ValueError("An image-validated wrist rig file is required")
         wrists = {
             role: {
                 "parent": parent, "position_m": [0.05342, 0.001, 0.12199],
@@ -25,7 +28,10 @@ def load_camera_calibration(path=None):
     else:
         raw = path.read_bytes()
         rig = json.loads(raw)
-        if rig.get("status") != "calibrated":
+        expected = IMAGE_VALIDATED if image_validated else "calibrated"
+        if rig.get("status") != expected:
+            if image_validated:
+                raise ValueError("Expected an image-validated wrist rig")
             raise ValueError("The wrist calibration file must contain verified real-camera measurements")
         rig["calibration_sha256"] = hashlib.sha256(raw).hexdigest()
     validate_camera_calibration(rig)
@@ -34,7 +40,7 @@ def load_camera_calibration(path=None):
 
 def validate_camera_calibration(rig):
     status = rig.get("status")
-    if (status not in {"calibrated", "nominal_uncalibrated"}
+    if (status not in {"calibrated", "nominal_uncalibrated", IMAGE_VALIDATED}
             or rig.get("convention") != "ros_optical" or rig.get("resolution") != list(IMAGE_SIZE)
             or set(rig.get("wrists", {})) != set(WRIST_PARENTS)):
         raise ValueError("Invalid wrist camera calibration format")
@@ -52,6 +58,17 @@ def validate_camera_calibration(rig):
         fx, fy, cx, cy = wrist["intrinsics"]
         if min(fx, fy) <= 0 or not (0 <= cx < IMAGE_SIZE[0] and 0 <= cy < IMAGE_SIZE[1]):
             raise ValueError(f"Invalid optical intrinsics for {role}")
+        if status == IMAGE_VALIDATED:
+            evidence = wrist.get("image_validation", {})
+            scores = ("held_out_initial_psnr_db", "held_out_refined_psnr_db", "v3_2_held_out_can_iou")
+            if (not wrist.get("serial") or not all(rig.get(key) for key in (
+                    "source_dataset", "sources", "validation_method", "limitations"))
+                    or rig.get("metrically_calibrated") is not False
+                    or any(type(evidence.get(key)) not in (int, float) or not isfinite(evidence[key])
+                           for key in scores)
+                    or not 0 <= evidence["v3_2_held_out_can_iou"] <= 1
+                    or "validation" in wrist):
+                raise ValueError(f"{role} lacks image-validation provenance")
         if status == "calibrated":
             metrics = wrist.get("validation", {})
             if not wrist.get("serial") or not rig.get("source_dataset") or any(

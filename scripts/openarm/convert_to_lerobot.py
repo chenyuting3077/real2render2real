@@ -13,7 +13,7 @@ import av
 import numpy as np
 import pyarrow.parquet as pq
 
-from camera_calibration import CAMERA_ROLES, validate_camera_calibration
+from camera_calibration import CAMERA_ROLES, IMAGE_VALIDATED, validate_camera_calibration
 
 ACTION_DEFINITION = "next observed joint position delta (rad) and absolute next finger position (m)"
 SIDES = ("right", "left")
@@ -22,11 +22,13 @@ HANDOFF = [[False, False], [False, True], [True, True], [True, False], [False, F
 IMAGE = "observation.images."
 
 
-def read_episode(root, fps, calibration, *, camera_smoke=False):
+def read_episode(root, fps, calibration, *, camera_smoke=False, image_validated=False):
     manifest = json.loads((root / "manifest.json").read_text())
     validation = manifest.get("validation", {})
     expected_classification = "camera-smoke" if camera_smoke else "training"
-    if (manifest.get("training_eligible") is not (not camera_smoke)
+    if image_validated:
+        expected_classification = IMAGE_VALIDATED
+    if (manifest.get("training_eligible") is not (expected_classification == "training")
             or manifest.get("classification") != expected_classification
             or validation.get("measured_isaac") is not True
             or validation.get("status") != "kinematic_checks_passed" or validation.get("failures") != {}
@@ -121,9 +123,11 @@ def frames(path, starts, length, shape):
             raise ValueError(f"{path}: video and Parquet lengths disagree")
 
 
-def check_camera_rig(root, manifest, camera_smoke):
+def check_camera_rig(root, manifest, camera_smoke, *, image_validated=False):
     rig = manifest.get("camera_rig", {})
     expected = "nominal_uncalibrated" if camera_smoke else "calibrated"
+    if image_validated:
+        expected = IMAGE_VALIDATED
     if rig.get("status") != expected or (not camera_smoke and not rig.get("calibration_sha256")):
         raise ValueError(f"{root}: expected {expected} three-camera capture")
     validate_camera_calibration(rig)
@@ -141,12 +145,14 @@ def check_camera_rig(root, manifest, camera_smoke):
 
 
 def convert(sources, output, repo_id, reference_root, calibration_path, camera_map, single_camera, fps,
-            *, three_camera_smoke=False):
+            *, three_camera_smoke=False, image_validated=False):
     from lerobot.datasets import LeRobotDataset
     from lerobot.datasets.dataset_metadata import CODEBASE_VERSION
 
     if fps not in (30, 60):
         raise ValueError("Output fps must be 30 or 60")
+    if sum((single_camera, three_camera_smoke, image_validated)) > 1:
+        raise ValueError("Choose one nonstandard camera mode")
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     reference = json.loads((reference_root / "meta/info.json").read_text())
@@ -182,9 +188,10 @@ def convert(sources, output, repo_id, reference_root, calibration_path, camera_m
         )
         provenance = []
         for root in sources:
-            manifest, starts, state, action, events = read_episode(root, fps, calibration, camera_smoke=three_camera_smoke)
+            manifest, starts, state, action, events = read_episode(
+                root, fps, calibration, camera_smoke=three_camera_smoke, image_validated=image_validated)
             if not single_camera:
-                check_camera_rig(root, manifest, three_camera_smoke)
+                check_camera_rig(root, manifest, three_camera_smoke, image_validated=image_validated)
             if not set(camera_map).issubset(manifest["cameras"]):
                 raise ValueError(f"{root}: camera map refers to unavailable calibrated views")
             with ExitStack() as stack:
@@ -216,7 +223,8 @@ def convert(sources, output, repo_id, reference_root, calibration_path, camera_m
         data = pq.read_table(shards).to_pydict()
         cursor = 0
         for episode, (root, record) in enumerate(zip(sources, provenance, strict=True)):
-            _, starts, state, action, _ = read_episode(root, fps, calibration, camera_smoke=three_camera_smoke)
+            _, starts, state, action, _ = read_episode(
+                root, fps, calibration, camera_smoke=three_camera_smoke, image_validated=image_validated)
             end = cursor + len(starts)
             for key, expected in {
                 "action": action, "observation.state": state,
@@ -237,8 +245,11 @@ def convert(sources, output, repo_id, reference_root, calibration_path, camera_m
         scope = "single_camera_smoke" if single_camera else "lab_schema"
         if three_camera_smoke:
             scope = "three_camera_smoke_uncalibrated"
+        if image_validated:
+            scope = IMAGE_VALIDATED
         (staging / "meta/r2r2r_conversion.json").write_text(json.dumps({
             "camera_map": camera_map, "scope": scope, "three_camera_training_eligible": scope == "lab_schema",
+            "image_validated_training_eligible": image_validated,
             "reference": str(reference_root.resolve()), "fps": fps, "episodes": provenance,
         }, indent=2) + "\n")
         staging.rename(output)
@@ -257,6 +268,8 @@ if __name__ == "__main__":
     scope.add_argument("--single-camera-smoke", action="store_true")
     scope.add_argument("--three-camera-smoke", action="store_true",
                        help="Convert only nominal-camera diagnostic data for pipeline verification")
+    scope.add_argument("--allow-image-validated", action="store_true",
+                       help="Convert measured three-camera captures with image-validated research extrinsics")
     parser.add_argument("--fps", type=int, choices=(30, 60), default=30)
     args = parser.parse_args()
     camera_map = {}
@@ -266,4 +279,5 @@ if __name__ == "__main__":
             parser.error("--camera-map requires unique camera names in SOURCE=LAB format")
         camera_map[source] = lab
     convert(args.sources, args.output, args.repo_id, args.reference, args.calibration,
-            camera_map, args.single_camera_smoke, args.fps, three_camera_smoke=args.three_camera_smoke)
+            camera_map, args.single_camera_smoke, args.fps, three_camera_smoke=args.three_camera_smoke,
+            image_validated=args.allow_image_validated)

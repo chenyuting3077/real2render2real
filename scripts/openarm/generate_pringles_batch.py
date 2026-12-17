@@ -9,7 +9,7 @@ import random
 import subprocess
 from time import perf_counter
 
-from camera_calibration import load_camera_calibration
+from camera_calibration import IMAGE_VALIDATED, load_camera_calibration
 
 SCRIPTS = Path(__file__).resolve().parent
 SUPPORT = SCRIPTS / "support_velocity"
@@ -93,6 +93,8 @@ def generate_episode(candidate, accepted, config, mode, seed, args):
             capture_args += ["--appearance-seed", seed]
         if args.wrist_calibration:
             capture_args += ["--wrist-calibration", args.wrist_calibration]
+        if args.image_validated_wrist_calibration:
+            capture_args += ["--image-validated-wrist-calibration", args.image_validated_wrist_calibration]
         if args.nominal_wrist_cameras:
             capture_args.append("--nominal-wrist-cameras")
         run("capture", sim, SUPPORT / "capture_retimed.py", *capture_args)
@@ -102,11 +104,16 @@ def generate_episode(candidate, accepted, config, mode, seed, args):
         run("measured_validation", coal, SCRIPTS / "mvp_validate.py", capture, planned,
             capture / "validation.json", "--measured-isaac")
         episode_name = "camera-smoke-episode-000000" if args.nominal_wrist_cameras else "training-episode-000000"
+        if args.image_validated_wrist_calibration:
+            episode_name = "image-validated-episode-000000"
         episode = candidate / episode_name
         run("export", sim, SCRIPTS / "mvp_export_diagnostic.py", capture, episode,
             "--validation", capture / "validation.json")
         manifest = read(episode / "manifest.json")
         result["accepted"] = manifest["training_eligible"] is True
+        if args.image_validated_wrist_calibration:
+            result["accepted"] = manifest["classification"] == IMAGE_VALIDATED
+            result["camera_calibration_status"] = manifest["camera_rig"]["status"]
         if manifest["classification"] == "camera-smoke":
             result["camera_smoke_exported"] = True
     except (OSError, RuntimeError, ValueError, KeyError) as error:
@@ -136,11 +143,15 @@ def main():
     parser.add_argument("--yaw-deg", type=float, default=3.0, help="yaw half-range in degrees")
     cameras = parser.add_mutually_exclusive_group()
     cameras.add_argument("--wrist-calibration", type=Path)
+    cameras.add_argument("--image-validated-wrist-calibration", type=Path)
     cameras.add_argument("--nominal-wrist-cameras", action="store_true")
     args = parser.parse_args()
     if args.wrist_calibration:
         args.wrist_calibration = args.wrist_calibration.resolve()
         load_camera_calibration(args.wrist_calibration)
+    if args.image_validated_wrist_calibration:
+        args.image_validated_wrist_calibration = args.image_validated_wrist_calibration.resolve()
+        load_camera_calibration(args.image_validated_wrist_calibration, image_validated=True)
     if (args.max_episodes < 1 or args.seed < 0 or args.seed + args.max_episodes > 2**32
             or not math.isfinite(args.xy_m) or args.xy_m <= 0
             or not math.isfinite(args.yaw_deg) or args.yaw_deg <= 0):

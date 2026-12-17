@@ -1,58 +1,58 @@
-# OpenArm 最小可行資料生成流程
+# Minimum Viable OpenArm Data Generation Pipeline
 
-2026-12-09。Candidate 18 左手、固定 ID 5 右手，維持 preserved grasp transform、物體六自由度序列與 handoff 事件。定位在 XY (0.31, 0.01) m，seed 0，單環境。比較三條新的 CPU IK 序列、一條新的 Isaac 軌跡和一條封存回放，交付 **1 筆 diagnostic-only episode、0 筆合格新軌跡**。本輪只測一個物體擺位。10–20 筆擺位批次以首筆通過必要驗證為前提，這次未達前提。
+On 2026-12-09, the evaluation used left-hand candidate 18 and fixed right-hand grasp ID 5. It retained the preserved grasp transform, six-degree-of-freedom object sequence, and handoff events. The run used XY `(0.31, 0.01)` m, seed 0, and one environment. It compared three new CPU IK sequences, one new Isaac trajectory, and one archived replay. The run produced **1 diagnostic-only episode and 0 new accepted trajectories**. The 10–20-placement batch was conditional on one placement passing the required validation. This round evaluated one placement, which failed validation.
 
-## Candidate 18 完整軌跡
+## Full Candidate 18 trajectory
 
-每條有 686 個 manipulation 樣本（step 14–699，60 Hz）。GPU 行使用現有 Isaac replay，CPU 行以原生 JaxMP 重解凍結的逐步 TCP targets 並沿用錄製手指。CPU 資料代表 solver 輸出，GPU 資料代表 replay 中量得的關節，因此兩組數值適合各自比較。各組的 step、物體 pose、TCP targets 和閉合序列逐值相同。GPU 使用相同 handoff JSON。
+Each trajectory contains 686 manipulation samples (steps 14–699 at 60 Hz). The GPU runs use the existing Isaac replay. The CPU runs solve the frozen per-step TCP targets with native JaxMP and retain the recorded finger positions. CPU data consists of solver outputs and GPU data consists of joints measured during replay, so compare values within each group. Steps, object poses, TCP targets, and closure sequences are identical across runs. The GPU runs use the same handoff JSON.
 
-|路徑|右 J3／J5 在 276→277（rad）|全程峰值／限速|速度超標區間|右 TCP 最大位置誤差|IK s|驗證 s|
+| Trajectory | Right J3 / J5 at 276→277 (rad) | Peak speed / limit | Over-speed intervals | Maximum right TCP position error | IK (s) | Validation (s) |
 |---|---:|---:|---:|---:|---:|---:|
-|歷史 Isaac 對照|−0.7691／+0.7693|21.22×|60|4.18 mm|未獨立量測|18.73|
-|本次 Isaac，seed 裁切|−0.7393／+0.7395|20.39×|55|4.18 mm|未獨立量測|14.62|
-|CPU JaxMP 原始對照|−0.7653／+0.7655|21.11×|58|28.07 mm|9.96|18.48|
-|CPU JaxMP，seed 裁切|0／0|12.99×|53|52.31 mm|11.51|18.20|
-|CPU JaxMP，seed 裁切 + 原始 smooth|0／0|4.81×|76|68.65 mm|13.40|18.65|
+| Historical Isaac reference | −0.7691 / +0.7693 | 21.22× | 60 | 4.18 mm | No separate timing | 18.73 |
+| Current Isaac run, seed clamping | −0.7393 / +0.7395 | 20.39× | 55 | 4.18 mm | No separate timing | 14.62 |
+| CPU JaxMP reference | −0.7653 / +0.7655 | 21.11× | 58 | 28.07 mm | 9.96 | 18.48 |
+| CPU JaxMP, seed clamping | 0 / 0 | 12.99× | 53 | 52.31 mm | 11.51 | 18.20 |
+| CPU JaxMP, seed clamping + existing smoothing | 0 / 0 | 4.81× | 76 | 68.65 mm | 13.40 | 18.65 |
 
-Seed 裁切套用於每次 solve 前，包括初始 home seed。原 JaxMP 的 soft limits 仍可能產生越界 raw 解。三組 CPU 路徑共分別有 398、319、340 幀的 raw 解含至少一軸越界。裁切 seed 只能處理下一次 solve 的輸入。CUDA 完整回放仍有約 42° 的單步變化，CPU 的零變化伴隨右手持握追蹤失敗。Smooth 降低峰值，但增加超速區間並使追蹤變差。GPU 啟動日誌出現 XLA autotuning 數值不符的訊息，兩次 GPU 回放的數值 trace 仍逐值相同。
+The solver clamps the seed before every solve, including the initial home seed. The existing JaxMP soft limits can still produce raw solutions outside joint bounds. The three CPU trajectories had 398, 319, and 340 frames, respectively, with at least one joint outside its bounds in the raw solution. Clamping affects the input to the next solve. The full CUDA replay still has a single-step change of about 42°. The corresponding CPU step had zero change alongside a right-hand grasp tracking failure. Smoothing reduced the peak speed while increasing the number of over-speed intervals and degrading tracking. The GPU startup logs reported an XLA autotuning numerical mismatch. Both GPU replays still produced identical numerical traces.
 
-若只處理速度，統一伸時係數下界分別為 20.39（本次 Isaac）與 4.81（smooth）。這是同一空間與事件序列的有限差分估算。伸時無法消除同一姿態的相交或 TCP 誤差，因此本輪保留原時間軸及原生觀測，沒有產生 retimed episode。
+Based on speed alone, the lower bounds for uniform time scaling are 20.39 for the current Isaac run and 4.81 for the smoothed run. These bounds use finite differences along the same spatial path and event sequence. Scaling time leaves pose-dependent intersections and TCP errors in place. This round retained the original timeline and native observations.
 
-## 驗證與拒絕原因
+## Validation and rejection reasons
 
-驗證器以 URDF 及既有 Coal 模型為基礎。位置查 URDF bounds，速度取 URDF 和現有 actuator 限速的較嚴值，另由 link trace 重建未載入 HDF5 的兩個第二指。各段插入 1/4、1/2、3/4 樣本，線性插 joints 後重算 FK，對物體和 TCP target 做剛體插值，共 2,741 個姿態。沿用已審計的 robot pairs，另查 can–pad 和 can–ground。閉爪時只豁免該手指對罐的排程接觸。雙 TCP 全程使用 20 mm、0.45 rad 與 285 mm pad 高度檢查。另比對完整事件順序及凍結 reference。驗證輸出記錄首個超標 step、分類計數與 pair。
+The validator uses the URDF and the existing Coal model. It checks position against URDF bounds and uses the stricter of the URDF and configured actuator velocity limits. It reconstructs the two second-finger values missing from HDF5 using the link trace. It adds samples at 1/4, 1/2, and 3/4 of each interval, interpolating joints linearly and recomputing FK, with rigid-body interpolation for the object and TCP targets. This yields 2,741 poses. It checks the previously audited robot pairs as well as can–pad and can–ground pairs. A closed-gripper interval exempts only scheduled contact between that hand's fingers and the can. It checks both TCPs throughout against the 20 mm and 0.45 rad tolerances and the 285 mm pad height. It also compares the full event sequence against the frozen reference. The output records the first violating step, counts by category, and the pairs involved.
 
-本次 Isaac 的原生 TCP gate 通過，完整驗證則因以下項目拒絕。
+The Isaac run passed the native TCP gate. Full validation rejected it for the following findings.
 
-- 1 個關節限位超標樣本（step 661），55 個超速區間（首個終點 step 160）。
-- 76 次非持握期間 finger–can 配對命中（從 step 169.25 起）。三組 CPU 各有 76、76、86 次。
-- 1,824 個 can–pad 穿入樣本（從 step 14 起），所有路徑的物體 pose 相同。Coal 對原始整步的穿入深度估計，首幀 1.23 mm、末幀 2.76 mm，峰值 4.27 mm（step 470）。此結果針對現有罐凸包與 pad box，需核對碰撞幾何和實際支撐高度。
-- 所查樣本無其他 self、inter-arm、arm-body 或 robot–environment 配對命中。CPU 追蹤失敗另見驗證 JSON，主要在右手閉合區間。
+- One joint-limit violation at step 661 and 55 over-speed intervals, the first ending at step 160.
+- 76 finger–can pair hits outside grasp intervals, starting at step 169.25. The three CPU runs had 76, 76, and 86 hits, respectively.
+- 1,824 can–pad penetration samples starting at step 14. All trajectories share the same object poses. For the original integer steps, Coal estimated depths of 1.23 mm at the first frame and 2.76 mm at the last, peaking at 4.27 mm at step 470. These estimates use the current can convex hull and pad box. The collision geometry and physical support height still need verification.
+- The checked samples had no other self, inter-arm, arm–body, or robot–environment pair hits. The validation JSON also lists CPU tracking failures, mainly while the right gripper was closed.
 
-拒絕時先寫入 JSON，再以 exit code 2 結束。此驗證涵蓋 replay 的運動學任務條件。密集取樣無法保證連續時間零碰撞。待確認的實體條件包含持握指尖穿入容許量、支撐接觸以及交接後的力學穩定性。物體由程式依錄製序列寫入，閉爪旗標是命令，兩者均不能證明穩定持握。CPU 及所有 diagnostic capture 輸出均標記 diagnostic-only。
+On rejection, the validator writes JSON and exits with code 2. Validation covers the replay's kinematic task conditions at the sampled poses. Physical questions requiring separate verification include allowable fingertip penetration during grasps, support contact, and mechanical stability after handoff. The script drives the object from the recorded sequence and logs closure flags as commands. Verifying a stable grasp requires physical evidence. CPU outputs and all diagnostic captures are labeled `diagnostic-only`.
 
 ## Pipeline audit
 
-|階段|原始／fork 路徑|本輪驗證結果|
+| Stage | Upstream / fork implementation | Results from this run |
 |---|---|---|
-|軌跡生成|README Data Generation 的 `scripts/run.py` → task simulator。OpenArm 由 `scripts/openarm/run_openarm_pringles.py --task bimanual-track` 載入 video metadata、DiG 軌跡和原 JaxMP|已跑完整回放。既有 `replay_checks_passed` 僅代表原生 TCP gate，正式資料需先經完整驗證|
-|觀測|Isaac `CameraManager`、共用 `BatchDataLogger`，per-env JPEG 和 HDF5|本輪在 manipulation 後 render、更新 camera buffer、再同 tick enqueue。實測頭部 RGB 一路，686 張，逐步 index 無缺。未驗證 depth 或額外相機。既有 CLI 先處理 rendering 再推進狀態，另有 9-step 編號偏移，正式匯出前需直接確認其畫面與狀態同 tick|
-|關節與手爪|HDF5 `joint_angles`、`ee_poses`、`gripper_binary_cmd` 及 sidecar joint names|雙臂 14 軸、每側一指共 16 維，左右 TCP 共 14 維，左右閉爪命令共 2 維。HDF5 與回放 trace 逐列核對|
-|動作|原 YuMi converter 取下一筆實測位置差，末兩維寫下一筆絕對爪位置，且 timestamp 欄填常數|沿用轉移語義，依 joint names 識別兩個 finger。產出 derived action，原始控制命令仍待正式 schema 定義與記錄|
-|時間與 episode|原 logger 有 env 資料夾和影像索引，HDF5 沒有逐幀 timestamp。原 `to_zarr_dataset.py` 是固定路徑的 HDF5→Zarr 陣列腳本|用實測 physics dt 指派 60 Hz episode 時間，保留 sim step。原始 capture 含最後狀態，共 686 筆。匯出 685 筆有效相鄰轉移，Parquet 與 MP4 同樣本數，單一 episode 邊界|
-|Dataset|既有 Franka/YuMi converters 有任務專用的 camera keys、metadata 與 action 約定|匯出可讀的單 episode Parquet + H.264 MP4 + manifest，經 ffprobe 確認 685 幀及 60 fps。尚無完整 LeRobot／OpenPI consumer 相容驗證|
+| Trajectory generation | The README's Data Generation section runs `scripts/run.py` and the task simulator. OpenArm uses `scripts/openarm/run_openarm_pringles.py --task bimanual-track` to load video metadata, the DiG trajectory, and the original JaxMP solver. | The full replay ran. `replay_checks_passed` indicates the native TCP gate passed. Production data requires full validation. |
+| Observations | Isaac `CameraManager` and shared `BatchDataLogger`, with per-environment JPEG and HDF5 output. | This run rendered after each manipulation step, refreshed the camera buffers, and enqueued images and state on the same tick. It captured 686 head RGB images with contiguous step indices. Depth and additional cameras remain unverified. The existing CLI renders before advancing state and has a nine-step numbering offset. Verify image and state tick alignment directly before production export. |
+| Joints and grippers | HDF5 `joint_angles`, `ee_poses`, and `gripper_binary_cmd`, plus a sidecar with joint names. | There are 16 joint entries (14 arm joints and one finger per side), 14 TCP entries across both arms, and two closure commands. HDF5 was checked row by row against the replay trace. |
+| Actions | The upstream YuMi converter computes position deltas using the next measured row, puts the next absolute gripper positions in the last two dimensions, and fills the timestamp column with a constant. | This run reused the transition semantics and identified the two fingers by joint name. Actions are derived. Recording raw control commands requires a production schema. |
+| Time and episodes | The upstream logger has environment directories and image indices. Its HDF5 lacks per-frame timestamps. The upstream `to_zarr_dataset.py` is a fixed-path HDF5-to-Zarr array conversion script. | This run assigned 60 Hz episode times using measured physics `dt` and retained the simulation step. The raw capture includes the terminal state, with 686 rows total. The export contains 685 valid adjacent transitions and matching Parquet row and MP4 frame counts for a single episode. |
+| Dataset | The existing Franka and YuMi converters use task-specific camera keys, metadata, and action conventions. | The export includes readable single-episode Parquet, H.264 MP4, and a manifest. `ffprobe` confirmed 685 frames at 60 fps. Full LeRobot and OpenPI consumer compatibility remained unverified for this run. |
 
-## 成本與優先順序
+## Runtime and priorities
 
-交付版 GPU capture 的 replay＋記錄耗時 32.31 s，其中 5.33 s 用於逐步 render 與讀回 camera buffers，末端 logger flush 小於 1 ms（影像與 HDF5 在 replay 期間背景寫入）。Parquet／影片匯出和影片幀數驗證共 10.12 s。CPU IK 是含 JIT 的 wall time，三條同機平行執行。離線驗證每條約 15–19 s。人工介入為選定既有 Candidate 18 fixture、配置 Isaac／Coal Python 與 GPU 執行權限、準備隔離路徑，以及發現首幀相機外參初始化問題後重跑一次。交付版在首個擷取點前已設定保存的外參。兩次 capture 的數值 trace 相同，沒有逐幀手動處理。
+The delivered GPU capture took 32.31 s for replay and logging, including 5.33 s for per-step rendering and camera buffer readback. The final logger flush took less than 1 ms because images and HDF5 were written in the background during replay. Exporting Parquet and video and checking the video frame count took 10.12 s. CPU IK timings are wall times including JIT compilation, with all three trajectories running in parallel on the same host. Offline validation took about 15–19 s per trajectory. Manual work included choosing the existing candidate 18 fixture, configuring Isaac and Coal Python and GPU access, preparing isolated paths, and retrying after finding an issue initializing the first frame's camera extrinsics. For the delivered capture, the saved extrinsics were set before the first sample. Both captures had identical numerical traces and required no per-frame edits.
 
-下一階段先核對 can–pad 初始支撐幾何和閉爪前後指尖相交，再追蹤 native GPU 在 276 附近的 raw seed、裁切後 seed、解及 TCP residual，確認近奇異解支切換的位置。資料面優先把 reject gate、同 tick capture、時間與動作 schema 接到正式 episode 入口，確立一個資料集 consumer 的讀取測試。這些條件通過後，再以相同 gate 預檢 10–20 個擺位並只渲染合格軌跡。
+The next stage was to verify the initial can–pad support geometry and fingertip intersections before and after closure, then trace the native GPU's raw seed, clamped seed, solution, and TCP residual around step 276 to locate the branch switch near the singularity. Dataset work prioritized adding the rejection gate, same-tick capture, and time and action schema to the production episode entry point and testing at least one dataset consumer. Once those checks passed, the plan was to screen 10–20 placements with the same gate and render only accepted trajectories.
 
-既有 30 項回歸測試全部通過，涵蓋 handoff、影片時間表、logger 與 worker 清理。測試中的強制終止案例出現 semaphore 清理警告。
+All 30 existing regression tests passed, covering handoff, video timing, logging, and worker cleanup. The forced termination test emitted a semaphore cleanup warning.
 
-## 重現
+## Reproduction
 
-本機產物位於 `output_data/openarm_mvp_20261209/`。交付版位於其 `camera-warmup/` 子目錄，含 `native-validation.json`、Isaac log、`diagnostic-only/18` 的原始 capture，以及 `diagnostic-only/export` 的 MP4、Parquet 和 manifest。上層保留 CPU 比較及首輪 capture 供查核。以下從 repo 根目錄執行。Isaac 使用可見的 RTX GPU 與已配置的本機 asset／模型，Coal 使用獨立環境。
+Local artifacts are under `output_data/openarm_mvp_20261209/`. The delivered run is in its `camera-warmup/` subdirectory, which contains `native-validation.json`, the Isaac log, the raw capture in `diagnostic-only/18`, and the MP4, Parquet, and manifest in `diagnostic-only/export`. The parent directory retains the CPU comparisons and first capture for inspection. Run the following from the repository root. Isaac uses a visible RTX GPU and the configured local assets and models. Coal uses a separate environment.
 
 ```bash
 base=visualization_output/trajectory_selection_68_verified

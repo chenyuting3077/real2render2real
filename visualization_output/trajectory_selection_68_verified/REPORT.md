@@ -1,15 +1,15 @@
-# 68 個左手候選的雙臂完整軌跡篩選
+# Full Bimanual Trajectory Screening for 68 Left-Hand Candidates
 
-22 個候選通過原生 TCP gate 與正式回放的成功判定，其中 13 個發生碰撞。固定中心組 24 個中通過 9 個，零碰撞 2 個（16、18）。重採樣組 44 個中通過 13 個，零碰撞 7 個（31、40、44、48、52、56、67）。46 個首關失敗候選皆超出左手姿態門檻。
+Of the 68 candidates, 22 passed the native TCP gate and the standard replay success checks. Of those 22, 13 had collisions. Of the 24 fixed-center candidates, 9 passed and 2 had zero collisions (16 and 18). Of the 44 resampled candidates, 13 passed and 7 had zero collisions (31, 40, 44, 48, 52, 56, and 67). All 46 candidates that failed the first gate exceeded the left-hand orientation threshold.
 
-Baseline 有 200/686 步碰撞，右手搬運 4 步、左手搬運與右手撤回 21 步、最後撤回與停留 175 步。交接本身 6 步均無碰撞。候選 16 固定中心旋轉 90° 即降至零，候選 52 則移動中心 17.17 mm、旋轉 177.92°。兩者全程雙手 TCP 達標率都是 100%。候選 44 也零碰撞，左手非持握相交最少（12 步），但全程達標率僅 71.72%，最大姿態誤差 39.96°。本次僅比較單一軌跡與擺位。
+The baseline had collisions at 200 of 686 steps. Four occurred during right-hand transport, 21 during left-hand transport and right-hand retreat, and 175 during final retreat and idle. All six handoff steps were collision-free. Candidate 16 eliminated those collisions with a 90° rotation about the fixed center. Candidate 52 shifted the center by 17.17 mm and rotated the grasp by 177.92°. Both met both TCP thresholds at every step. Candidate 44 also had zero primary collisions and the fewest left-hand nonholding intersection steps (12), but met both TCP thresholds at only 71.72% of steps, with a peak orientation error of 39.96°. The comparison used one trajectory and placement.
 
-## 重現與耗時
+## Reproduction and timing
 
-Baseline 與 52 的軌跡、link poses、逐步碰撞對均逐值重現。初次 smoke 使用了解析後的路徑而載入錯誤的 81 幀資料，修正為保留 no-twist 路徑後使用 93 幀完成實驗。候選 67 的首次回放因研究工具的 gate 逐值比對失敗而停止。該次沒有留下第二份 residual，無法定位首次差異。獨立重跑的 14 筆 residual 與原 gate 完全相同，最差正規化誤差為 0.6446136832，採用該次正式回放。首次失敗 log 保存在 67/isaac.log，成功紀錄在 isolated67/67。
+The baseline and candidate 52 reproduced their trajectories, link poses, and per-step collision pairs exactly. The first smoke test resolved the input path and loaded the wrong 81-frame dataset. The experiment used the 93-frame dataset after preserving the no-twist path. The first replay of candidate 67 stopped when the research tool's exact gate comparison failed. That run did not retain a second set of residuals for diagnosis. All 14 residuals from an independent rerun exactly matched the original gate, with a worst normalized error of 0.6446136832. The results use that successful replay. The initial failure log is in `67/isaac.log` and the successful record is under `isolated67/67`.
 
-本次 wall_seconds 是由第一次有效實驗的檔案時間戳與補跑計時重建的有效執行時間（約 24.2 分鐘），含 67 的首次中止成本，扣除隔夜停頓。gate_sweep_worker_seconds 亦由時間戳估計。個別成功回放與稽核有獨立實測時間，詳見 results.csv。
+The reported `wall_seconds` is effective runtime reconstructed from file timestamps for the first valid experiment and timings for reruns (about 24.2 minutes). It includes the first aborted run of candidate 67 and excludes the overnight pause. `gate_sweep_worker_seconds` is also estimated from timestamps. `results.csv` contains separate measured timings for successful replays and audits.
 
-完整 Pareto 集見 summary.json。碰撞比例、最大關節步差及抓姿平移與旋轉偏差的四項比較保留 0、16、26、33；碰撞與左 J5 步差保留 48、52、56、67；碰撞與左非持握手指相交保留 44。持握及非持握的相交均為離散幾何觀測，未驗證抓取力或承重。
+See `summary.json` for the full Pareto sets. Comparing collision rate, maximum joint step, grasp translation deviation, and grasp rotation deviation retains 0, 16, 26, and 33. Comparing collision rate and left J5 step retains 48, 52, 56, and 67. Comparing collision rate and left nonholding finger intersections retains 44. Holding and nonholding intersections are discrete geometric observations. Grip force and load-bearing capacity remain unverified.
 
-方法與重跑指令見 METHODS.md。results.json 保存全部候選姿態與數值，phases.csv、pair_hits.csv、joint_steps.csv、gate_samples.csv 提供明細。每個候選目錄都有可供 preserved 入口載入的 handoff.json。reproduction 包含實驗程式 diff、版本資訊與 smoke 對照資料。
+See [METHODS.md](METHODS.md) for the methods and reproduction commands. `results.json` saves all candidate poses and metrics. `phases.csv`, `pair_hits.csv`, `joint_steps.csv`, and `gate_samples.csv` contain detailed results. Each candidate directory contains a `handoff.json` for the preserved entry point. `reproduction` contains the experimental code diff, version information, and smoke test comparison data.

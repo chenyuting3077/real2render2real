@@ -12,7 +12,7 @@ import h5py
 import numpy as np
 import pandas as pd
 
-from camera_calibration import CAMERA_ROLES, WRIST_PARENTS, validate_camera_calibration
+from camera_calibration import CAMERA_ROLES, IMAGE_VALIDATED, WRIST_PARENTS, validate_camera_calibration
 
 
 def export(recording, output, validation=None):
@@ -77,6 +77,7 @@ def export(recording, output, validation=None):
                     or not np.all(np.diff(frames, axis=0) == 1)):
                 raise ValueError("Camera ticks differ from the measured trajectory")
     camera_smoke = rig is not None and rig["status"] == "nominal_uncalibrated"
+    image_validated = rig is not None and rig["status"] == IMAGE_VALIDATED
     if rig is not None and not camera_smoke and not rig.get("calibration_sha256"):
         raise ValueError("Calibrated capture must identify its calibration file")
     expected = [f"{i:04d}.jpg" for i in range(len(joints))]
@@ -109,9 +110,14 @@ def export(recording, output, validation=None):
         stream = json.loads(probe)["streams"][0]
         if int(stream["nb_read_frames"]) != length or Fraction(stream["avg_frame_rate"]) != Fraction(fps):
             raise ValueError(f"Video timestamp or frame count mismatch for {camera.name}")
+    classification = "training" if training else "diagnostic-only"
+    if camera_smoke:
+        classification = "camera-smoke"
+    if image_validated:
+        classification = IMAGE_VALIDATED
     manifest = dict(
-        classification="camera-smoke" if camera_smoke else ("training" if training else "diagnostic-only"),
-        training_eligible=training and not camera_smoke,
+        classification=classification,
+        training_eligible=classification == "training",
         format="single episode Parquet + per-camera MP4", episode_index=0,
         observations=len(joints), transitions=length, dt=dt,
         source_steps=[int(steps[0]), int(steps[-1])],

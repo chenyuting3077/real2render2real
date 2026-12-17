@@ -1,6 +1,6 @@
-# 安裝（RTX 5080 + conda）
+# Installation (RTX 5080 + conda)
 
-環境：RTX 5080（sm_120）、driver 590.48、Ubuntu 22.04、`~/miniforge3`，不動系統 CUDA。全部裝在 conda 環境 `r2r2r`。
+This setup uses an RTX 5080 (`sm_120`), driver 590.48, Ubuntu 22.04, and Miniforge at `~/miniforge3`. Install everything in the `r2r2r` conda environment and leave the system CUDA installation in place.
 
 ## data generation
 
@@ -48,7 +48,7 @@ pip install 'jax[cuda12]==0.5.3' numpy==1.26.4 "cupy-cuda12x<14" "fast_simplific
 pip install --no-deps --target $HOME/viser027 viser==0.2.7 websockets==13.1
 ```
 
-MANO：從 https://mano.is.tue.mpg.de 下載 `mano_v1_2.zip`，把 `models/MANO_RIGHT.pkl` 放到 `dependencies/rsrd/dependencies/hamer/_DATA/data/mano/`。
+Download `mano_v1_2.zip` from [MANO](https://mano.is.tue.mpg.de) and place `models/MANO_RIGHT.pkl` in `dependencies/rsrd/dependencies/hamer/_DATA/data/mano/`.
 
 ## SuGaR
 
@@ -62,22 +62,22 @@ pip install --no-build-isolation "git+https://github.com/facebookresearch/pytorc
 pip install numpy==1.26.4 viser==1.1.1
 ```
 
-## submodule 修改
+## Submodule changes
 
-已存成 `patches/`，在各 submodule 目錄執行 `git apply`，例如 `git -C dependencies/SuGaR apply ../../patches/SuGaR.patch`。
+The patches are in `patches/`. Apply each patch in its submodule with `git apply`, for example `git -C dependencies/SuGaR apply ../../patches/SuGaR.patch`.
 
-| 檔案 | 修改 |
+| File | Change |
 |---|---|
-| `rsrd/dependencies/dig/dig/twodgs.py:48` | `TORCH_CUDA_ARCH_LIST` 改成 `"12.0"` |
-| `rsrd/dependencies/hamer_helper/src/hamer_helper/_hamer_helper.py` | 照 README Common Issues 處理 `vitpose_model`；ViTDet 手部偵測器改用 fp16（權重 `.half()` + `autocast`），避免 `run_tracker.py --save-hand` 在 16 GB GPU 上 OOM |
+| `rsrd/dependencies/dig/dig/twodgs.py:48` | Set `TORCH_CUDA_ARCH_LIST` to `"12.0"`. |
+| `rsrd/dependencies/hamer_helper/src/hamer_helper/_hamer_helper.py` | Follow the README's Common Issues instructions for `vitpose_model`. Run the ViTDet hand detector in FP16 (`.half()` for the weights and `autocast`) to prevent out-of-memory errors in `run_tracker.py --save-hand` on 16 GB GPUs. |
 | `rsrd/rsrd/robot/graspable_obj.py:315` | `simplify_quadric_decimation(face_count=150)` |
-| `rsrd/rsrd/extras/grasp_helper.py` 兩處 `glob` | 排除 `graspable_part_mesh*` |
+| Both `glob` calls in `rsrd/rsrd/extras/grasp_helper.py` | Exclude `graspable_part_mesh*`. |
 | `rsrd/data` | `ln -s ../../data dependencies/rsrd/data` |
 | `SuGaR/.../diff-gaussian-rasterization/CMakeLists.txt:33` | `CUDA_ARCHITECTURES "120"` |
-| `SuGaR/.../diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.h` | 加 `#include <cstdint>` |
-| `SuGaR/.../simple-knn/simple_knn.cu` | 加 `#include <cfloat>` |
+| `SuGaR/.../diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.h` | Add `#include <cstdint>`. |
+| `SuGaR/.../simple-knn/simple_knn.cu` | Add `#include <cfloat>`. |
 
-## 資料
+## Data
 
 ```bash
 pip install gdown
@@ -86,4 +86,4 @@ gdown 1r8nYx3WHf_6axkZAGn1RJJS6JmAKe6Jr -O outputs.zip
 unzip -q data.zip && unzip -q outputs.zip && rm data.zip outputs.zip
 ```
 
-`outputs/` 解壓後約 51 GB。遇到的問題記錄在 [issues](https://github.com/chenyuting3077/real2render2real/issues)。
+The extracted `outputs/` directory is about 51 GB. Known problems are tracked in [GitHub Issues](https://github.com/chenyuting3077/real2render2real/issues).

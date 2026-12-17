@@ -1,10 +1,10 @@
-# 四組 preserved 回放的幾何與運動診斷
+# Geometry and Motion Diagnostics for Four Preserved Replays
 
-## 碰撞如何發生
+## Collision events
 
-採用記錄步 14–699。在全局互斥分段中，approach 是首次閉爪前，grasp 包含單手持握及搬運，handoff 是雙持 422–427，release 是各手由閉轉開的第一步 428、494，retreat 是最後開爪後仍執行撤回的步，idle 是左手撤回完成後的停留。單手持握時另一手仍可接近或撤回。release 是事件標籤，不能解讀為實測開爪只需一幀。
+The analysis uses recorded steps 14–699 and divides them into mutually exclusive phases. Approach precedes the first closure. Grasp includes single-hand holding and transport. Handoff is the dual hold at steps 422–427. Release marks the first step each hand changes from closed to open (428 and 494). Retreat includes steps still executing the withdrawal after the final opening. Idle begins once the left hand completes its retreat. During a single-hand hold, the other hand may still approach or retreat. Release marks a command event. It gives no measurement of physical opening duration.
 
-|全局階段|受檢步|Baseline 碰撞步|段內連續事件|唯一 pair|
+| Global phase | Steps checked | Baseline collision steps | Contiguous events within the phase | Unique pairs |
 |---|---:|---:|---:|---:|
 |approach|162|0|0|0|
 |grasp|311|25|2|2|
@@ -13,39 +13,39 @@
 |retreat|66|36|1|3|
 |idle|139|139|1|3|
 
-16、18、52 各階段均為 0。Baseline 全程有 3 段連續主碰撞、200 個碰撞步、5 個不同 pair。第一次為 395–398 左掌對罐：右手持握，左手尚在接近，掌原點距罐原點從 394 的 73.08 mm 縮到 395 的 71.86 mm，掌部網格進入罐凸包。若連預期外的手指接觸也計入，第一筆是 170 的右手右指對罐。443–463 是右手釋放後兩手的右指相交。525–699 是左 link5 對機身，528 起加入 link6，537 起加入 link7。36 步仍在撤回，139 步是固定目標反覆命中（79.4%）；idle 全段左臂各軸峰對峰最大僅 1.67e−6 rad。跨段同一事件在分段表各計一次。詳見 events.csv、phases.csv 及 collision_timeline.png。
+Candidates 16, 18, and 52 had zero primary collision steps in every phase. The baseline had three contiguous primary collision events, 200 collision steps, and five distinct pairs. The first event was left palm–can contact at steps 395–398. The right hand was holding and the left was still approaching. The palm-to-can origin distance dropped from 73.08 mm at step 394 to 71.86 mm at step 395, when the palm mesh entered the can hull. Counting unexpected finger contact, the first hit was the right hand's right finger against the can at step 170. At steps 443–463, the right fingers of both hands intersected after the right hand released. Left link5 hit the body at steps 525–699, with link6 joining from step 528 and link7 from step 537. Of these, 36 steps were still in retreat and 139 (79.4%) repeatedly hit at the fixed target. The largest peak-to-peak change across left-arm joints during idle was just 1.67e−6 rad. A contiguous event spanning phases is counted once in each applicable row. See `events.csv`, `phases.csv`, and `collision_timeline.png`.
 
-## 左抓姿的翻轉
+## Left grasp orientation
 
-axes.csv 列出四組雙手在物體局部與步 422 世界座標的全部單位向量。取 quaternion 對應旋轉的欄向量，世界軸由當步物體旋轉左乘。雙臂的 hand_tcp 固定關節旋轉均為零、沿掌 +Z 偏移 80 mm，兩指沿相反的 Y 平移。故 Z 是接近軸、Y 是有號夾合軸，X = Y × Z。接近軸說明掌面指向，影片接近路徑可含其他方向的位移。
+`axes.csv` lists all unit axes for both hands in all four runs in object-local coordinates and in world coordinates at step 422. The axes are columns of the quaternion rotation matrix. World axes are obtained by left-multiplying by the object rotation at that step. For both arms, the fixed `hand_tcp` joint has zero additional rotation and an 80 mm offset along palm +Z. The two fingers translate along opposite Y directions. Z is the approach axis, Y is the signed closing axis, and X = Y × Z. The approach axis specifies palm orientation. An observed approach path can also move in other directions.
 
-|左抓姿|世界 X 軸垂直分量|世界 Z 接近方向 (x,y,z)|相對 baseline|
+| Left grasp | Vertical component of world-frame grasp X | World-frame approach direction Z (x, y, z) | Relative to baseline |
 |---|---:|---|---|
-|0|−0.998|(0.999,−0.008,0.047)|從前後方向側抓|
-|16|−0.047|(0.047,−0.041,−0.998)|固定中心，繞局部 Y 轉 90°，向下接近|
-|18|+0.458|(−0.459,−0.032,−0.888)|固定中心，繞局部 Y 轉 120°，斜向下|
-|52|+0.999|(0.062,−0.998,0.000)|重採樣接觸、由左側接近，掌 X 朝上|
+| 0 | −0.998 | (0.999,−0.008,0.047) | Side grasp along the front–back direction |
+| 16 | −0.047 | (0.047,−0.041,−0.998) | Fixed center, 90° about local Y, downward approach |
+| 18 | +0.458 | (−0.459,−0.032,−0.888) | Fixed center, 120° about local Y, diagonally downward approach |
+| 52 | +0.999 | (0.062,−0.998,0.000) | Resampled contacts, approach from the left, palm X pointing up |
 
-前三組世界 Y 都約 (0.010,0.999,−0.041)，52 為 (−0.997,−0.061,−0.053)。理想平行夾爪的局部 Rz(180°) 交換兩指且保留接近方向；四組之間的 Z 不同，52 的近 180° 姿態差不能當作單純換指。此等價只描述理想接觸幾何，腕部可達性和手臂碰撞仍依姿態而異。52 的翻掌方向在輸入 transform 已存在。四組左臂全程任一相鄰步最大關節步差依序 5.68°、7.50°、7.03°、3.05°，沒有顯示類似右 J5 的瞬間跳動；單次軌跡不足以判定全部 IK 解支。
+World-frame grasp Y is about `(0.010, 0.999, −0.041)` for the first three candidates and `(−0.997, −0.061, −0.053)` for 52. For an ideal parallel gripper, local Rz(180°) swaps the fingers and preserves the approach direction. Z differs among the four grasps, so 52's nearly 180° orientation difference includes a change in approach direction. Ideal contact symmetry leaves wrist reachability and arm collisions dependent on pose. Candidate 52's palm orientation was already present in the input transform. The maximum adjacent-step change over all left-arm joints was 5.68°, 7.50°, 7.03°, and 3.05° across the four runs. None showed a jump like right J5. A single trajectory cannot establish all IK branches.
 
-## 右 J5
+## Right J5
 
-四組在右手單獨搬運的步 276→277 均由 −49.97789° 到 −5.90196°，實測位置 raw 與 unwrap 的單步差同為 +44.07592°。右 J3 同時由 −43.79° 到 −87.85°。TCP target 平移 2.025 mm、旋轉 0.00988°，實測 TCP xyz 從 (0.300224,0.004981,0.370671) 到 (0.299833,0.004926,0.372524) m。baseline 已封存的 solver probe 顯示前一步 raw 解作 seed，J5 raw 解與寫入值相符；步 276 最小幾何 Jacobian 奇異值約 0.000229，裁回 seed 的微小 J7 越界後重算，J5 步差降至 0.096°。證據指向近奇異姿態的解對 seed 敏感。其他三組可直接核對實測關節，沒有對每組重新量測 solver 內部 buffer。
+In all four runs, right J5 moved from −49.97789° to −5.90196° at steps 276→277 during right-hand-only transport. The measured adjacent-step change was +44.07592° in both raw and unwrapped positions. Right J3 simultaneously moved from −43.79° to −87.85°. The TCP target moved by 2.025 mm and rotated by 0.00988°. Measured TCP XYZ went from `(0.300224, 0.004981, 0.370671)` to `(0.299833, 0.004926, 0.372524)` m. The archived baseline solver probe shows that the solver seeded with the previous raw solution and wrote the raw J5 result. At step 276 the smallest geometric Jacobian singular value was about 0.000229. Clamping the seed's small J7 limit violation and solving again reduced the J5 step change to 0.096°. This points to seed sensitivity near a singularity. The other three runs provide measured joint positions for direct comparison. The solver's internal buffers were probed only for the baseline.
 
-按 60 Hz，位置序列要求平均 46.16 rad/s，是 URDF 20.943946 rad/s 的 2.20 倍、openarm_cfg.py:57 的 J5 模擬 actuator 限速 2.61 rad/s 的 17.7 倍。該段直接寫入 joint state，所以此值描述相鄰寫入位置要求的速度，而非馬達實測轉速。原始及 unwrap 序列見 joints.csv 與 joint_timeseries.png。精確 TCP quaternion、raw/seed 在前次 retargeting_audit_20261203/j5_event.json 與 baseline/solver_probe.json。
+At 60 Hz, the position sequence demands an average 46.16 rad/s, 2.20 times the URDF limit of 20.943946 rad/s and 17.7 times the simulated J5 actuator limit of 2.61 rad/s in `openarm_cfg.py:57`. This segment directly writes joint states, so the figure describes the speed required between adjacent commanded positions. See `joints.csv` and `joint_timeseries.png` for raw and unwrapped series and `retargeting_audit_20261203/j5_event.json` and `baseline/solver_probe.json` for full-precision TCP quaternions and raw and seed values.
 
-## 幀間最小間隙與手指相交
+## Between-frame clearance and finger intersections
 
-每條回放的 685 個區間在 1/4、1/2、3/4 各插樣一次，共 2,055 個內點，加原始端點得 2,741 個姿態。沿 URDF 親子鏈由記錄 pose 反推相對變換，平移線性、旋轉取最短弧後重建整鏈；物體也做剛體插值。這是記錄 link 相對變換的插值，非重新求 IK。間隙使用 Coal 幾何距離，地面取網格最低點，利用保守包圍盒下界跳過不可能成為最小值的 pair。原始整步 finger–can 命中集合與封存 CSV 完全相同。只對既有 291 個 pair 做有限取樣；連續時間的真實最小值仍可更低，未作 CCD。
+For each replay, the study adds samples at 1/4, 1/2, and 3/4 of each of 685 intervals. The 2,055 interior samples and original endpoints give 2,741 poses. Relative transforms are recovered from recorded poses along the URDF parent–child chain. Linear translation and shortest-arc rotation interpolation reconstruct the chain, and object poses are interpolated as rigid transforms. This calculation interpolates recorded link transforms without solving IK again. Coal computes geometric clearance, with ground distance taken from the lowest point of the mesh. A conservative bounding-box lower bound prunes pairs that cannot produce the minimum. Original integer-step finger–can hits exactly matched the archived CSV. Coverage is limited to discrete samples of the existing 291 pairs. The true continuous-time minimum may be lower, since the study did not use continuous collision detection.
 
-|ID|主碰撞內點數|最小主間隙 mm|步|左手非持握／持握相交內點|右手非持握／持握相交內點|
+| ID | Interior samples with primary collisions | Minimum primary clearance (mm) | Step | Left nonholding / holding interior intersections | Right nonholding / holding interior intersections |
 |---|---:|---:|---:|---|---|
 |16|0|3.0382|435.50|55／215|18／755|
 |18|0|3.0396|402.75|38／214|18／755|
 |52|0|3.0382|541.75|61／214|18／755|
 
-最近 pair 均為左 link5–link7。閉爪狀態沿用區間起點，交界處的分類依此約定。持握期間僅將該手 finger–can 列為允許接觸的配對；幾何重疊本身仍有深度。非持握相交列為非預期，可能包括接近與開爪過渡。原始整步對每指記錄 Coal 最多 128 筆三角形接觸中的最大深度絕對值。0、16、18、52 的非持握峰值分別為 37.31、15.14、7.69、22.37 mm，持握峰值為 10.85、10.54、10.54、10.54 mm。這些是指定 mesh/hull 的局部接觸估計，並非實物變形量或整體最小分離位移。現有資料無接觸力與壓縮容許值，不能判定持握期間的穿入程度是否物理可接受。逐步最近 pair、每指間隙及命中名稱見 dense_*.csv，整步接觸深度見 finger_penetration.csv。
+The closest pair in every run was left link5–link7. Each interval uses its starting closed state, including at boundaries. During a hold, only that hand's finger–can pairs are treated as permitted contacts, and geometric overlap is still measured. Intersections outside a hold are unexpected and can include approach and opening transitions. At each original integer step, each finger records the largest absolute depth among up to 128 Coal triangle contacts. Candidates 0, 16, 18, and 52 had nonholding peaks of 37.31, 15.14, 7.69, and 22.37 mm and holding peaks of 10.85, 10.54, 10.54, and 10.54 mm, respectively. These values are local contact estimates for the selected meshes and hulls. Physical deformation and global minimum separation would require separate measurements. Without contact force and compression limits, physical acceptability of penetration during a hold remains unknown. The `dense_*.csv` files list the closest pair, per-finger clearance, and hit names for each sample. `finger_penetration.csv` contains integer-step contact depths.
 
-## 44 的 gate
+## TCP gate for candidate 44
 
-_screen_video_grasps 對每手閉合來源區間均勻取七點，含首尾，左來源 57–68、右 16–57，雙持共用同一時刻；回放 step 為 track_step + 80。右取 176、218、260、296、338、380、422，左取 422、434、446、452、464、476、488。gate 以 FK TCP 的位置歐氏距離和短弧旋轉角 2 acos(|q·q_target|) 評估當時持握手，取 max(ep/0.02, er/0.45)，所有樣本最大值須 ≤ 1。44 得 0.96758。正式 _target_state_error 每步檢查持握手 TCP 誤差，且兩手 TCP 高度都須達 PAD_HEIGHT+0.005；44 通過正式回放。事後 full_tcp_pass_rate 要求每步兩手同時達位置與旋轉門檻。44 在左手放開後的 506–699 連續 194 步姿態超標，最高 39.96°；右手全段符合。故為 492/686 = 71.72%。三種指標使用不同時間與手的集合。
+`_screen_video_grasps` takes seven equally spaced source frames including both endpoints of each hand's closure interval (57–68 for the left and 16–57 for the right). The sample shared by both holding hands uses the same instant. Replay step equals `track_step + 80`. The right samples are 176, 218, 260, 296, 338, 380, and 422. The left samples are 422, 434, 446, 452, 464, 476, and 488. The gate uses FK TCP Euclidean position error and shortest-arc rotation error `2 acos(|q·q_target|)` for the holding hand. The maximum `max(ep/0.02, er/0.45)` across samples must be ≤ 1. Candidate 44 scored 0.96758. In the standard replay, `_target_state_error` checks holding-hand TCP error at every step and requires both TCP heights to reach `PAD_HEIGHT+0.005`. Candidate 44 passed. The post-replay metric `full_tcp_pass_rate` requires both hands to meet position and rotation thresholds at every counted step. After release, the left hand exceeded the orientation threshold for 194 consecutive steps (506–699), peaking at 39.96°. The right hand met the thresholds throughout. The resulting full TCP pass rate was 492/686 = 71.72%. The three metrics cover different time samples and hands.

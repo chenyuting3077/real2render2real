@@ -1,17 +1,17 @@
-# OpenArm 雙臂交接實驗
+# OpenArm Bimanual Handover Experiments
 
-所有研究均使用 preserved replay 的固定右手抓姿、物體軌跡與交接時間。依實驗順序閱讀：
+All studies use the fixed right-hand grasp, object trajectory, and handover timing from the preserved replay. Read them in experiment order.
 
-1. [68 個左手抓姿的完整軌跡評估](../visualization_output/trajectory_selection_68_verified/REPORT.md)。22 個通過 TCP gate，9 個在整步主指標零碰撞。每個 ID 目錄保存可重播的 handoff.json。
-2. [Baseline、16、18、52 的診斷](../visualization_output/grasp_diagnostics_20261204/REPORT.md)。比較實際碰撞事件、幀間距離、手指相交及右 J5 跳動。
-3. [Collision-aware IK 模型稽核與 ablation](../visualization_output/coupled_ik_study/REPORT.md)。14 軸聯立求解消除了原回放的超速跳動，11 條受測軌跡都未通過所有運動學與碰撞條件。各組軌跡和失敗原因供診斷使用。
+1. [Full-trajectory evaluation of 68 left-hand grasps](../visualization_output/trajectory_selection_68_verified/REPORT.md). Of those, 22 passed the TCP gate and 9 had zero collisions on the primary integer-step metric. Each ID directory contains a replayable `handoff.json`.
+2. [Diagnostics for the baseline and candidates 16, 18, and 52](../visualization_output/grasp_diagnostics_20261204/REPORT.md). The study compares measured collision events, between-frame distances, finger intersections, and right J5 jumps.
+3. [Collision-aware IK model audit and ablation](../visualization_output/coupled_ik_study/REPORT.md). The coupled 14-joint solve eliminated the over-speed jumps seen in the original replay. All 11 tested trajectories failed at least one kinematic or collision condition. The trajectories and failure reasons are available for diagnosis.
 
-[完整比較表](../visualization_output/coupled_ik_study/comparison.csv) · [J3/J5 時序圖](../visualization_output/coupled_ik_study/joints.png) · [291 對碰撞幾何的涵蓋範圍](../visualization_output/retargeting_audit_20261203/pair_coverage.csv)
+[Full comparison table](../visualization_output/coupled_ik_study/comparison.csv) · [J3/J5 time-series plot](../visualization_output/coupled_ik_study/joints.png) · [Coverage of 291 collision geometry pairs](../visualization_output/retargeting_audit_20261203/pair_coverage.csv)
 
-從專案根目錄重跑離線 A–E 實驗：
+Run the offline A–E experiments again from the repository root.
 
 ~~~bash
 visualization_output/coupled_ik_study/reproduce.sh visualization_output/coupled_ik_repeat
 ~~~
 
-執行腳本中的 Python 與 cmeel 路徑對應原實驗工作站。其他主機須指定當地含 Pinocchio、Coal、SciPy 的環境與製圖用 Python。離線 IK 使用本分支保存的關節模型、collision meshes、罐子 mesh 與回放紀錄；要從頭重跑 Isaac 影片流程，另須配置原資料集、視覺資產與 Isaac 環境，詳見[篩選方法](../visualization_output/trajectory_selection_68_verified/METHODS.md)。
+The Python and cmeel paths in the script refer to the original workstation. On other hosts, supply a local environment with Pinocchio, Coal, and SciPy, as well as a Python interpreter for plotting. Offline IK uses the joint model, collision meshes, can mesh, and replay traces saved on this branch. Reproducing the Isaac video workflow from scratch also requires the original dataset, visual assets, and Isaac environment. See the [screening methods](../visualization_output/trajectory_selection_68_verified/METHODS.md).

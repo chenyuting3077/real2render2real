@@ -10,7 +10,7 @@ University of California, Berkeley | Toyota Research Institute
 
 > RTX 5080 with a single conda environment: start with the [installation guide](docs/install_rtx5080_conda.md), then follow the [full pipeline guide](docs/run_rtx5080_conda.md).
 
-OpenArm Pringles 的校準、生成、訓練與部署指令見 [端到端操作手冊](#openarm-pringles-端到端操作手冊)。
+See the [end-to-end runbook](#openarm-pringles-end-to-end-runbook) for OpenArm Pringles calibration, generation, training, and deployment commands.
 
 ## TODOs
 - [X] **September 22nd, 2025:** Initial release (real-to-sim pipeline, data generation pipeline, assets dataset, policy training infrastructure)
@@ -160,37 +160,37 @@ If you find this useful, please cite the paper!
 
 ---
 
-## OpenArm Pringles 端到端操作手冊
+## OpenArm Pringles End-to-End Runbook
 
-從已驗收的 R2R2R 軌跡開始，依序執行三相機校準、單筆驗證、單環境批次生成、30 Hz LeRobot 轉換、SmolVLA 訓練及部署。原始資料以 60 Hz 保存。可先用名義腕部外參跑單筆軟體驗證，正式三相機資料需要通過實機留出驗證的校準檔。
+Start with an accepted R2R2R trajectory and work through three-camera calibration, single-episode verification, single-environment batch generation, 30 Hz LeRobot conversion, SmolVLA training, and deployment. Raw data is preserved at 60 Hz. You can use nominal wrist extrinsics for a single software verification episode. Production three-camera data requires a calibration file that passed held-out validation on the physical robot.
 
-| 步驟 | 指令 |
+| Step | Instructions |
 | --- | --- |
-| 環境變數與實機標定板錄製 | [三相機與手眼校準](#三相機與手眼校準) |
-| 求解兩支腕部相機外參 | [求解實機腕部外參](#求解實機腕部外參) |
-| 生成一筆並轉換驗證 | [單筆三相機軟體驗證](#單筆三相機軟體驗證) |
-| 生成 120 條並清點通過數 | [生成 120 條與清點合格資料](#生成-120-條與清點合格資料) |
-| 批次轉換、視覺化與訓練 | [LeRobot v3.0 與 SmolVLA](#lerobot-v30-與-smolvla) |
-| 模擬與實機 rollout | [模擬評估及實機部署](#模擬評估及實機部署) |
-| 回歸測試 | [回歸與後續效能紀錄](#回歸與後續效能紀錄) |
+| Set environment variables and record the calibration board | [Three-camera setup and hand-eye calibration](#three-camera-setup-and-hand-eye-calibration) |
+| Solve the two wrist camera extrinsics | [Solve physical wrist camera extrinsics](#solve-physical-wrist-camera-extrinsics) |
+| Generate and convert one episode for verification | [Single-episode three-camera software verification](#single-episode-three-camera-software-verification) |
+| Generate 120 candidates and count accepted episodes | [Generate 120 candidates and count eligible episodes](#generate-120-candidates-and-count-eligible-episodes) |
+| Convert, visualize, and train | [LeRobot v3.0 and SmolVLA](#lerobot-v30-and-smolvla) |
+| Run simulation and physical rollouts | [Simulation evaluation and physical deployment](#simulation-evaluation-and-physical-deployment) |
+| Run regression tests | [Regression tests and performance notes](#regression-tests-and-performance-notes) |
 
-先依 [OpenArm 本機資產與環境](#setup-and-local-assets) 設好 Isaac Sim 環境和重建資產，並確認 `output_data/accepted_pringles_handoff/` 指向已驗收的 `retimed/` 回放與正式 episode。Quest 端使用實驗室的 LeRobot 0.6.2 環境及 VR Pringles 參考資料。單相機 smoke、首輪 12 條與驗收重現細節保存在 [驗收紀錄](docs/openarm_pringles_accepted_replay.md)。
+Follow [Setup and Local Assets](#setup-and-local-assets) to configure Isaac Sim and the reconstructed assets. Verify that `output_data/accepted_pringles_handoff/` points to the accepted `retimed/` replay and production episode. For Quest, use the lab's LeRobot 0.6.2 environment and reference VR Pringles dataset. The [acceptance record](docs/openarm_pringles_accepted_replay.md) covers the single-camera smoke test, the initial 12 candidates, and how to reproduce validation.
 
-### 三相機與手眼校準
+### Three-Camera Setup and Hand-Eye Calibration
 
-維持每個 Isaac 進程一個環境。指定三個角色後，由 capture 在每個 60 Hz tick 寫入物體與關節狀態、更新感測器、擷取三路 RGB，再用同一個 `sim_step` 寫入 logger。Body 保留現有 H5 的 base-relative pose。capture 以各側實測 `link7` pose 合成腕部 optical pose，再更新相機。校準也使用 `link7`，可直接對應實驗室 IsaacLab 與 link7 重合的 `ee_tcp`。R2R2R 的抓取 `hand_tcp` 位於手指前方，使用不同的座標原點。ROS optical 座標為 X 向右、Y 向下、Z 向前，四元數以 wxyz 儲存。實機內參含各機序號、解析度與畸變；若使用去畸變影像，capture 與部署需共用對應的有效內參。
+Use one environment per Isaac process. With all three camera roles configured, capture writes the object and joint states, updates the sensors, captures three RGB streams, and logs everything under one `sim_step` on each 60 Hz tick. The body camera retains the existing base-relative pose from H5. For each wrist, capture composes the measured `link7` pose with the optical extrinsics before updating the camera. Calibration uses `link7`, which coincides with `ee_tcp` in the lab's IsaacLab setup. R2R2R uses a separate grasping `hand_tcp` origin in front of the fingers. ROS optical coordinates use X right, Y down, and Z forward. Quaternions are stored in `wxyz` order. Physical camera intrinsics include the serial number, resolution, and distortion for each camera. If using undistorted images, use the corresponding effective intrinsics for both capture and deployment.
 
-| 角色 | R2R2R 來源名稱 | Quest / LeRobot | SmolVLA |
+| Role | R2R2R source name | Quest / LeRobot | SmolVLA |
 | --- | --- | --- | --- |
-| Body | `body_cam`（單相機入口為 `camera_0`） | `observation.images.body_cam` | `observation.images.camera3` |
-| 左腕 | `wrist_cam` | `observation.images.wrist_cam` | `observation.images.camera2` |
-| 右腕 | `right_wrist_cam` | `observation.images.right_wrist_cam` | `observation.images.camera1` |
+| Body | `body_cam` (`camera_0` for the single-camera entry point) | `observation.images.body_cam` | `observation.images.camera3` |
+| Left wrist | `wrist_cam` | `observation.images.wrist_cam` | `observation.images.camera2` |
+| Right wrist | `right_wrist_cam` | `observation.images.right_wrist_cam` | `observation.images.camera1` |
 
-三相機 capture 輸出表列的三個名稱。`--nominal-wrist-cameras` 的 manifest 標為 `camera-smoke` 與 `training_eligible=false`，LeRobot 只能用 `--three-camera-smoke` 讀取。正式三相機使用 `--wrist-calibration` 載入通過實機留出驗證的報告。校準用現有 Quest recorder 及固定 ChArUco 板。每腕取 20–25 個帶有不同俯仰與 roll 的靜態視角，每個姿態停留至少 1 秒。逐幀用 ChArUco/PnP 求 `T_camera←board`，用馬達角轉換及 FK 求 `T_base←link7`，分別解出左右 `T_link7←camera`。第三條錄製移動並旋轉標定板，檢查留出重投影 RMS ≤ 2 px、方法間差異 ≤ 5 mm／0.5°。交付時記錄量測來源、相機序號、座標約定、標定板實測尺寸、各側矩陣及留出結果。
+Three-camera capture uses the names in the table. With `--nominal-wrist-cameras`, the manifest is labeled `camera-smoke` and `training_eligible=false`. LeRobot conversion requires `--three-camera-smoke` for those files. For production three-camera capture, use `--wrist-calibration` to load a report that passed held-out validation on the physical robot. Use the existing Quest recorder and a fixed ChArUco board. Collect 20–25 static views per wrist with varied pitch and roll, holding each pose for at least one second. Use ChArUco/PnP to estimate `T_camera←board` for each frame and motor-angle conversion plus FK to calculate `T_base←link7`. Solve `T_link7←camera` independently for each wrist. For the third recording, move and rotate the board. Verify a held-out reprojection RMS of ≤ 2 px and disagreement between methods of ≤ 5 mm and ≤ 0.5°. Record the measurement source, camera serial numbers, frame conventions, measured board dimensions, transforms for both wrists, and validation results.
 
-Quest recorder 在每個 30 Hz 資料列收集三路影像和關節狀態。資料列具有共同的 `frame_index / 30`，實機曝光時差另用三路可見的閃光時間碼或可比較的裝置時間戳量測。模擬輸出查核三路 640×480 的 RGB 影像在每條 episode 具有相同幀號、幀數與 60 Hz PTS。Logger 完成後再跑既有 measured validation 與 export。Converter 對三路使用相同的降採樣索引和時間基準，並從區間終點重建絕對 action。先用一條實測驗收的軌跡做三路讀回，再使用同一個 capture 設定生成完整批次。已有 `retimed` 產物可供重新擷取。
+The Quest recorder collects all three images and joint state in each 30 Hz row. Rows share the `frame_index / 30` time base. Measure exposure skew on the physical rig separately using a flash timecode visible in all three cameras or comparable device timestamps. Verify that the three simulated 640×480 RGB streams share frame indices, frame counts, and 60 Hz PTS within each episode. Run the existing measured validation and export after the logger finishes. The converter uses common downsampling indices and timestamps across the three streams and reconstructs absolute actions from interval endpoints. Read back all three streams for one trajectory that passed measured validation before generating a full batch with the same capture settings. Existing `retimed` outputs can be captured again.
 
-以下命令從 R2R2R repo 根目錄設定變數。將 `out` 指向新目錄。相機設定沿用實驗室的 udev 裝置名稱，CAN 連線依實驗室 README 開啟。
+Set the following variables from the R2R2R repository root. Point `out` to a new directory. Use the lab's existing udev camera device names and follow the lab README to bring up CAN.
 
 ```bash
 repo="$PWD"
@@ -206,7 +206,7 @@ rename3='{"observation.images.right_wrist_cam":"observation.images.camera1","obs
 rename1='{"observation.images.body_cam":"observation.images.camera3"}'
 ```
 
-校準資料錄製時，在 Quest 依序各錄左腕、右腕及留出板位，並在記錄中對照 episode index。
+Record the left wrist, right wrist, and held-out board placement as separate Quest episodes in that order, and note their episode indices.
 
 ```bash
 (
@@ -222,9 +222,9 @@ rename1='{"observation.images.body_cam":"observation.images.camera3"}'
 )
 ```
 
-### 求解實機腕部外參
+### Solve Physical Wrist Camera Extrinsics
 
-先在三路影片挑選每個靜止姿態的清晰幀。建立 `wrist_samples.json`，頂層為 `wrist_cam` 與 `right_wrist_cam`。每側提供 `serial`、640×480 的 `intrinsics`（fx、fy、cx、cy）、OpenCV `distortion` 係數，以及 `fit` 和 `held_out`。後兩欄各為含 `episode` 和 `frames` 的物件，episode 使用錄製索引，frames 使用該 episode 內的幀號。每側建議 20–25 個 fit 姿態，留出 episode 選多個姿態。左右腕可各自挑選清晰幀。工具用留出區首個姿態定位移動後的板，並用其餘留出幀驗證投影。輸出含實機來源與兩側驗證結果。
+Select sharp frames for each static pose from the three videos. Create `wrist_samples.json` with `wrist_cam` and `right_wrist_cam` as top-level keys. For each wrist, supply `serial`, 640×480 `intrinsics` (`fx`, `fy`, `cx`, `cy`), OpenCV `distortion` coefficients, and the `fit` and `held_out` entries. Each of the last two entries is an object containing `episode` (the recording index) and `frames` (frame indices within that episode). Use 20–25 fitting poses per wrist and select several poses in the held-out episode. Choose sharp frames independently for each wrist. The tool uses the first held-out pose to locate the repositioned board and checks reprojection on the remaining held-out frames. The report includes the physical measurement source and validation results for both wrists.
 
 ```bash
 wrist_samples="$repo/output_data/wrist_samples.json"
@@ -236,9 +236,9 @@ wrist_calibration="$repo/output_data/pringles_wrist_calibration.json"
   --output "$wrist_calibration"
 ```
 
-`CHARUCO_SQUARE_M` 和 `CHARUCO_MARKER_M` 填入印刷後實際量測的尺寸，單位為公尺。應以量測相機的有效內參與畸變求解，並在部署端記錄是否採用相同 K 的去畸變影像。Isaac 的 RGB 是 pinhole 影像。此版 RTX 的 aperture offset 有限制，實機主點與畸變效果應另做投影比對。
+Set `CHARUCO_SQUARE_M` and `CHARUCO_MARKER_M` to the measured dimensions of the printed board in meters. Use the camera's effective intrinsics and distortion coefficients for calibration and record whether deployment uses undistorted images with the same K matrix. Isaac RGB uses a pinhole model. This RTX version has limitations on aperture offset. Compare reprojections separately to assess the physical principal point and distortion effects.
 
-### 單筆三相機軟體驗證
+### Single-Episode Three-Camera Software Verification
 
 ```bash
 smoke="${out}_three_camera_smoke"
@@ -256,9 +256,48 @@ HF_DATASETS_CACHE=/tmp/r2r2r-lerobot-datasets \
   --camera-map right_wrist_cam=right_wrist_cam --three-camera-smoke
 ```
 
-這一步重播一條已驗收的 60 Hz 軌跡，並重新跑 measured validation。名義相機輸出放在 `camera-smoke-episode-000000`，候選的 `result.json` 標為 `camera_smoke_exported=true`。已有實機校準後，改用新輸出路徑和 `--wrist-calibration "$wrist_calibration"` 做單筆驗證，轉換命令省略 `--three-camera-smoke`。
+This step replays one accepted 60 Hz trajectory and reruns measured validation. The nominal-camera output is under `camera-smoke-episode-000000`, and the candidate's `result.json` includes `camera_smoke_exported=true`. Once physical calibration is ready, verify one episode in a new output directory using `--wrist-calibration "$wrist_calibration"` for generation and omit `--three-camera-smoke` from the conversion command.
 
-### 生成 120 條與清點合格資料
+### Image-Validated Wrist Cameras for Research
+
+The simbench Pringles rig uses separate ROS optical transforms relative to each arm's `link7`, with translations in meters and `wxyz` quaternions. This opt-in uses held-out image evidence. The strict `--wrist-calibration` path still requires metric evidence. The importer records the source files and hashes, held-out PSNR, initial-mount silhouette IoU, validation method, and limitations. Exports keep the full measured motion quality gate and the simultaneous 60 Hz camera ticks. LeRobot conversion preserves the rig evidence in `meta/r2r2r_conversion.json` and labels the dataset `image-validated`.
+
+```bash
+research="$HOME/Stanley_ws/lerobot_openarm_simbench/research/sim_free_augmentation"
+image_rig="$repo/output_data/pringles_wrist_image_validated.json"
+"$lr/python" scripts/openarm/import_refined_wrist_rig.py "$research" \
+  --camera-inventory "$lab/outputs/openarm_v1_camera_model_20261029/cameras/cameras.yaml" \
+  --output "$image_rig"
+```
+
+Import the rig once. Set `--max-episodes 1` for a single-candidate check or use the following command for 40 candidates.
+
+```bash
+out="$repo/output_data/openarm_pringles_image_validated_40_$(date +%Y%m%d_%H%M%S)"
+env LD_LIBRARY_PATH="$coal_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  "$sim" scripts/openarm/generate_pringles_batch.py \
+  --accepted "$repo/output_data/accepted_pringles_handoff" \
+  --output-dir "$out" --sim-python "$sim" --coal-python "$lr/python" \
+  --num-envs 1 --max-episodes 40 --seed 100 \
+  --augment-placement --xy-m 0.005 --yaw-deg 3 \
+  --image-validated-wrist-calibration "$image_rig"
+```
+
+Read the attempted and accepted counts by mode from `summary.json`. Accepted research candidates have an `image-validated-episode-000000` directory. The converter requires an explicit opt-in and rechecks every selected episode. Its `meta/info.json` reports the final episode count.
+
+```bash
+mapfile -t episodes < <(find "$out" -maxdepth 3 \
+  -path '*/candidate-*/image-validated-episode-000000/manifest.json' -printf '%h\n' | sort)
+if (( ${#episodes[@]} )); then
+  "$lr/python" scripts/openarm/convert_to_lerobot.py "${episodes[@]}" \
+    --output "${out}_lerobot_30" --repo-id local/openarm_pringles_image_validated \
+    --reference "$reference" --calibration "$lab/calibration.json" --fps 30 \
+    --camera-map body_cam=body_cam --camera-map wrist_cam=wrist_cam \
+    --camera-map right_wrist_cam=right_wrist_cam --allow-image-validated
+fi
+```
+
+### Generate 120 Candidates and Count Eligible Episodes
 
 ```bash
 env LD_LIBRARY_PATH="$coal_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
@@ -270,7 +309,7 @@ env LD_LIBRARY_PATH="$coal_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   --wrist-calibration "$wrist_calibration"
 ```
 
-120 是候選上限，每組 40 條。40 條外觀候選共用同一條已驗收運動軌跡。重新開 shell 時，將 `out` 指回已完成的批次根目錄。完成後先查看分組 `summary.json`，再逐筆比對 `result.json`、training manifest 與 converter 的量測驗收和 30 Hz 重採樣檢查。候選通過率用 measured acceptance 除以已結束的候選數，錄影範圍及轉換結果另外記錄。以下會印出三種數字，並將可交給 converter 的來源路徑寫到清單。正式三相機使用 `view=three`。既有單相機批次可指定 `view=body`。
+The candidate limit is 120, with 40 per group. The 40 appearance variants share one accepted motion trajectory. If you open a new shell, point `out` to the completed batch root. Check each group's `summary.json`, then check each candidate's `result.json`, training manifest, and the converter's measured acceptance and 30 Hz resampling checks. Compute the acceptance rate by dividing the measured acceptance count by the number of completed candidates. Track export coverage and conversion results separately. The following command prints all three counts and writes an episode list for the converter. Use `view=three` for production three-camera data or `view=body` for existing single-camera batches.
 
 ```bash
 view=three
@@ -314,7 +353,7 @@ print(f"Attempted={attempted}  Accepted={accepted}  Ready for {view}/30 Hz conve
 PY
 ```
 
-### LeRobot v3.0 與 SmolVLA
+### LeRobot v3.0 and SmolVLA
 
 ```bash
 export HF_DATASETS_CACHE=/tmp/r2r2r-lerobot-datasets
@@ -338,9 +377,9 @@ fi
   --episode-index 0 --save 1 --output-dir "${dataset}_viz" --num-workers 0
 ```
 
-完整轉換成功後，以輸出 `meta/info.json` 的 `total_episodes` 為最終可訓練資料數。確認 `fps=30`、`codebase_version=v3.0`、`robot_type=openarm_umeow`、state 和 action 均為 16 維、命名交錯順序一致。單相機輸出標有 `single_camera_smoke`。格式上兩套資料都提供絕對馬達目標，Quest 的 action 來自 teleop 指令，R2R2R 則由驗收後的區間終點位置與夾爪事件重建。
+After conversion succeeds, read the final trainable episode count from `total_episodes` in `meta/info.json`. Verify `fps=30`, `codebase_version=v3.0`, and `robot_type=openarm_umeow`. State and action should each have 16 dimensions with the same interleaved joint name order. Single-camera output is labeled `single_camera_smoke`. Both formats provide absolute motor targets. Quest actions come from teleoperation commands. R2R2R reconstructs them from validated interval-end positions and gripper events.
 
-SmolVLA 使用已快取的 base 權重。若缺 tokenizer 或模型設定，可以先由 lab venv 的 `hf download HuggingFaceTB/SmolVLM2-500M-Video-Instruct` 填入 Hub cache。以下從暫存 base 設定清除原始 6 維 input schema，讓 trainer 根據實際 dataset 建立模型輸入及 normalizer。先跑一個 optimizer step，長訓練使用三相機資料。
+SmolVLA uses cached base weights. If the tokenizer or model configuration is missing, run `hf download HuggingFaceTB/SmolVLM2-500M-Video-Instruct` from the lab virtual environment to populate the Hub cache. The commands below remove the original six-dimensional input schema from a temporary copy of the base configuration so the trainer can build model inputs and normalization from the dataset. Run one optimizer step first. Use the three-camera dataset for longer training.
 
 ```bash
 base="$HOME/.cache/huggingface/hub/models--lerobot--smolvla_base/snapshots/5e8d12a6e2975b0e5e5fce7c8caf47c371d257b6"
@@ -369,16 +408,16 @@ train_smolvla() {
     --wandb.enable=false --output_dir="$5"
 }
 train_smolvla cpu 1 1 1 "${dataset}_smoke"
-# 完成三相機讀回後，以三相機 dataset 重設上述變數再執行這行。
+# After verifying all three streams, set the variables above for the three-camera dataset and run this command.
 train_dir="${dataset}_train"
 if [[ $view == three ]]; then
   train_smolvla cuda "${BATCH_SIZE:-2}" "${STEPS:-10000}" 1000 "$train_dir"
 fi
 ```
 
-### 模擬評估及實機部署
+### Simulation Evaluation and Physical Deployment
 
-核對 checkpoint 的 state/action 都是 16 維、三個預期 image keys 與 normalizer。先用同一 checkpoint 在實驗室 IsaacLab 的 closed-loop handover server 跑小樣本。這個 server 使用自身的物體動力學和成功條件，可測出 kinematic replay 未覆蓋的閉環問題。以下是兩個 terminal。第二個 terminal 需先載入前面定義的路徑、`task` 和 `rename3`。
+Verify that the checkpoint has 16-dimensional state and action, all three expected image keys, and the normalizer. Start with a small closed-loop evaluation using the same checkpoint on the lab's IsaacLab handover server. The server uses its own object dynamics and success conditions to expose closed-loop issues outside the scope of kinematic replay. Use two terminals. In the second terminal, first load the paths, `task`, and `rename3` defined above.
 
 ```bash
 # Terminal 1
@@ -418,7 +457,7 @@ PY_CHECKPOINT
 )
 ```
 
-完成模擬評估後，用實驗室既有的 `openarm_umeow` 30 Hz 流程做一條有人在場的實機驗證。CAN 和相機裝置的配置依實驗室 README，並先確認雙側夾爪校準與起始姿態。Rollout 沿用現有控制 guard。實機逐條記錄是否完成右手拾取、交給左手與穩定持罐，以及 guard、掉落或人工介入，另核對錄製是否達到 30 Hz。
+After simulation evaluation, use the lab's existing 30 Hz `openarm_umeow` workflow for one supervised hardware rollout. Follow the lab README for CAN and camera configuration, and verify gripper calibration and starting poses on both sides. Keep the existing control guard in place. For each hardware rollout, record whether the right hand picked up the can, handed it to the left hand, and achieved a stable hold. Also record guard activations, drops, and operator intervention, and verify that recording reaches 30 Hz.
 
 ```bash
 (
@@ -434,15 +473,15 @@ PY_CHECKPOINT
 )
 ```
 
-### 回歸與後續效能紀錄
+### Regression Tests and Performance Notes
 
 ```bash
 env PYTHONNOUSERSITE=1 OPENBLAS_NUM_THREADS=1 "$sim" -m unittest discover -s tests
 ```
 
-三相機接線的回歸沿用原有 IK、抓姿、handover state machine、collision constraints 和兩階段 Quality Gate。驗收一條三相機 capture 時，將逐幀 joints、物體 pose、夾爪事件和同一條單相機回放比對，並以 30 Hz LeRobot 讀回和單步訓練查核 schema。
+Three-camera regression checks use the existing IK, grasps, handover state machine, collision constraints, and two-stage quality gate. To validate a three-camera capture, compare per-frame joints, object poses, and gripper events with the single-camera replay of the same trajectory. Check the schema by loading the 30 Hz LeRobot data and running one training step.
 
-效能紀錄留作後續工作。歷史 XY／yaw 各需兩次 native replay，合計約 122–125 秒；planned 與 measured 密集驗收合計約 59–60 秒；單路 render 與讀回約 7 秒。單環境歷史吞吐約 19.3 條／小時。現階段這些數字用於估算執行時間。
+Historical XY and yaw runs each used two native replays totaling about 122–125 s. Dense planned and measured validation took about 59–60 s combined, and single-camera rendering and readback took about 7 s. Historical single-environment throughput was about 19.3 candidates per hour. Use these numbers to estimate runtime and retain them for future performance work.
 
 ---
 
